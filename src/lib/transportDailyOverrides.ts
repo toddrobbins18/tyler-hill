@@ -86,6 +86,8 @@ export type TransportException = {
   workflowStatus?: string;
   /** Whether this change is currently applied on the transport map. */
   appliedToRoutes?: boolean;
+  /** Source row id when the exception can be approved from this record. */
+  recordId?: string;
 };
 
 export const emptyManualOverrides = (): TransportManualOverrides => ({
@@ -215,9 +217,10 @@ export async function fetchTransportExceptions(
       .in("status", ["acknowledged", "completed"]),
     supabase
       .from("office_transport_changes")
-      .select("camper_name, note")
+      .select("camper_name, note, done")
       .eq("company_id", companyId)
-      .eq("change_date", overrideDate),
+      .eq("change_date", overrideDate)
+      .eq("done", true),
     supabase
       .from("nurse_records")
       .select("camper_name, reason, sent_home, transport_status")
@@ -352,7 +355,7 @@ export async function fetchTransportExceptionsForReport(
         .neq("status", "cancelled"),
       supabase
         .from("office_transport_changes")
-        .select("camper_name, note")
+        .select("id, camper_name, note, done")
         .eq("company_id", companyId)
         .eq("change_date", overrideDate),
       supabase
@@ -415,13 +418,15 @@ export async function fetchTransportExceptionsForReport(
   for (const row of office ?? []) {
     const name = (row as { camper_name?: string }).camper_name?.trim();
     if (!name) continue;
+    const done = (row as { done?: boolean }).done === true;
     add({
       source: "office_change",
       camperName: name,
-      label: "Office phone change",
+      label: done ? "Office phone change (acknowledged)" : "Office phone change (submitted)",
       detail: (row as { note?: string }).note,
-      workflowStatus: "logged",
-      appliedToRoutes: true,
+      workflowStatus: done ? "acknowledged" : "submitted",
+      appliedToRoutes: done,
+      recordId: (row as { id?: string }).id,
     });
   }
 

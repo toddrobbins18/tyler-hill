@@ -31,6 +31,11 @@ export function haversineLegMinutesFromCoords(coordinates: [number, number][]): 
   return legs;
 }
 
+/** True when every leg is under a minute — the old minutes-divided-by-60 cache. */
+export function routeLegMinutesLookCollapsed(minutes: number[]): boolean {
+  return minutes.length > 0 && minutes.every((m) => !Number.isFinite(m) || m < 1);
+}
+
 /** Fetch driving leg durations (stop[i] → stop[i+1]) via route-optimizer / ORS. */
 export async function fetchRouteLegDurationsSec(
   invoke: (body: { action: "legDurations"; coordinates: [number, number][] }) => Promise<{ data: LegDurationsResponse | null; error: Error | null }>,
@@ -38,7 +43,10 @@ export async function fetchRouteLegDurationsSec(
 ): Promise<number[]> {
   if (coordinates.length < 2) return [];
 
-  const fallback = () => haversineLegMinutesFromCoords(coordinates);
+  // haversineLegMinutesFromCoords is already in minutes. Callers divide this
+  // function's result by 60, so the fallback must be seconds.
+  const fallback = () =>
+    haversineLegMinutesFromCoords(coordinates).map((minutes) => Math.round(minutes * 60));
 
   try {
     const { data, error } = await invoke({

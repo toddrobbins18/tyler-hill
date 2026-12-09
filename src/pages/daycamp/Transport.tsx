@@ -201,8 +201,10 @@ const SHOW_BLANK_OPEN_STOPS_KEY = "transport-show-blank-open-stops";
 import {
   fetchRouteLegDurationsSec,
   legDurationsSecToMinutes,
+  routeLegMinutesLookCollapsed,
   routeStopCoordinateSignature,
 } from "@/lib/transportRouteLegDurations";
+import { fetchOsrmTurnByTurn } from "@/lib/osrmDirections";
 
 const TRANSPORT_TABS = ["map", "unplotted", "pt", "daycamp"] as const;
 type TransportTab = (typeof TRANSPORT_TABS)[number];
@@ -1761,12 +1763,31 @@ export default function Transport() {
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
+      let steps = Array.isArray(data?.steps) ? data.steps : [];
+      let totalDistanceMi = data?.totalDistanceMi || 0;
+      let totalDurationSec = data?.totalDurationSec || 0;
+      if (steps.length === 0) {
+        const osrm = await fetchOsrmTurnByTurn(coordinates);
+        if (osrm && osrm.steps.length > 0) {
+          steps = osrm.steps;
+          totalDistanceMi = osrm.totalDistanceMi;
+          totalDurationSec = osrm.totalDurationSec;
+        }
+      }
+      if (steps.length === 0) {
+        setDirectionsDialog((prev) => ({
+          ...prev,
+          loading: false,
+          error: data?.warning || "Turn-by-turn directions are unavailable. Use Open in Google Maps.",
+        }));
+        return;
+      }
       setDirectionsDialog(prev => ({
         ...prev,
         loading: false,
-        totalDistanceMi: data.totalDistanceMi || 0,
-        totalDurationSec: data.totalDurationSec || 0,
-        steps: data.steps || [],
+        totalDistanceMi,
+        totalDurationSec,
+        steps,
       }));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -1840,7 +1861,10 @@ export default function Transport() {
       if (validStops.length < 2) continue;
       const sig = `${meta.id}-${timeOfDay}-${routeStopCoordinateSignature(validStops)}`;
       const cached = routeLegMinutesCache[sig];
-      if (cached?.length === validStops.length - 1) {
+      if (
+        cached?.length === validStops.length - 1 &&
+        !routeLegMinutesLookCollapsed(cached)
+      ) {
         map.set(meta.id, cached);
       }
     }
@@ -1862,7 +1886,8 @@ export default function Transport() {
       if (validStops.length < 2) continue;
 
       const sig = `${meta.id}-${timeOfDay}-${routeStopCoordinateSignature(validStops)}`;
-      if (routeLegMinutesCache[sig]) continue;
+      const cachedLegs = routeLegMinutesCache[sig];
+      if (cachedLegs && !routeLegMinutesLookCollapsed(cachedLegs)) continue;
 
       pending.push({
         sig,
@@ -1901,8 +1926,9 @@ export default function Transport() {
       for (const item of toFetch) {
         const sec = await fetchRouteLegDurationsSec(invokeLegs, item.coords);
         const minutes = legDurationsSecToMinutes(sec);
+        if (routeLegMinutesLookCollapsed(minutes)) continue;
         setRouteLegMinutesCache((prev) => {
-          if (prev[item.sig]) return prev;
+          if (prev[item.sig] && !routeLegMinutesLookCollapsed(prev[item.sig])) return prev;
           const next = { ...prev, [item.sig]: minutes };
           persistRouteLegCache(next);
           return next;

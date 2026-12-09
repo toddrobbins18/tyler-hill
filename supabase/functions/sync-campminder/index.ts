@@ -580,6 +580,24 @@ async function fetchEnrolledSessionAttendees(
     }
   }
 
+  const droppedProgramIds: string[] = [];
+  for (const [pid, attendee] of enrolledByPerson) {
+    const programs = attendee?.SessionProgramStatus;
+    if (!Array.isArray(programs) || programs.length === 0) continue;
+    const stillEnrolled = programs.some((s: any) => Number(s?.StatusID) === 2);
+    if (!stillEnrolled) droppedProgramIds.push(pid);
+  }
+  if (droppedProgramIds.length > 0 && droppedProgramIds.length < enrolledByPerson.size * 0.5) {
+    for (const pid of droppedProgramIds) enrolledByPerson.delete(pid);
+    console.log(
+      `[Enrolled Attendees] Removed ${droppedProgramIds.length} campers whose SessionProgramStatus has no enrolled (StatusID 2) session`,
+    );
+  } else if (droppedProgramIds.length > 0) {
+    console.warn(
+      `[Enrolled Attendees] Not removing ${droppedProgramIds.length} of ${enrolledByPerson.size} — too many look dropped, possible incomplete SessionProgramStatus`,
+    );
+  }
+
   const attendees = Array.from(enrolledByPerson.values());
   const stats = {
     status2Rows: status2Rows.length,
@@ -2740,9 +2758,15 @@ async function performFullSync(
         
         // Extract phone from relative object
         const directPhone = guardian.Phone || guardian.PhoneNumber || guardian.MobilePhone || 
-                           guardian.CellPhone || guardian.PrimaryPhone;
+                           guardian.CellPhone || guardian.PrimaryPhone ||
+                           guardian.ContactDetails?.PhoneNumbers?.[0]?.Number;
         if (directPhone) {
           parentPhoneMap.set(parentId, directPhone);
+        }
+        if (!directEmail && Array.isArray(guardian.ContactDetails?.Emails) && guardian.ContactDetails.Emails.length > 0) {
+          const loginEmail = guardian.ContactDetails.Emails.find((e: any) => e.IsLogin || e.IsPrimary);
+          const nestedEmail = loginEmail?.Address || guardian.ContactDetails.Emails[0]?.Address;
+          if (nestedEmail) parentEmailMap.set(parentId, nestedEmail);
         }
         
         // SECOND: If no direct email, try to get from personMap (for fetched persons)
@@ -2796,11 +2820,44 @@ async function performFullSync(
     // We use guardian data extracted directly from Relatives array (Phase 4)
     // This avoids 100s of individual API calls that caused sync timeouts
     // =====================================================
-    console.log('\n--- SKIPPING PARENT PERSON FETCHES (using Relative data only) ---');
-    console.log(`  Parents with names from Relatives: ${parentNameMap.size}`);
-    console.log(`  Parents with emails from Relatives: ${parentEmailMap.size}`);
-    console.log(`  Parents with phones from Relatives: ${parentPhoneMap.size}`);
-    console.log(`  NOTE: To fetch complete parent contact details, run cleanup-campminder separately`);
+    const PARENT_CONTACT_FETCH_CAP = 80;
+    const missingParentIds = Array.from(parentPersonIds).filter((id) => {
+      return !parentNameMap.get(id) || !parentEmailMap.get(id) || !parentPhoneMap.get(id);
+    }).slice(0, PARENT_CONTACT_FETCH_CAP);
+    if (missingParentIds.length > 0) {
+      console.log(`[Parent Contact] Fetching ${missingParentIds.length} parents missing name, email, or phone (cap ${PARENT_CONTACT_FETCH_CAP})`);
+      await fetchPersonsInParallel(
+        missingParentIds,
+        personMap,
+        token,
+        subscriptionKey,
+        clientId,
+        { label: 'Parent contact', season },
+      );
+      for (const parentId of missingParentIds) {
+        const parentPerson = personMap.get(parentId);
+        if (!parentPerson) continue;
+        if (!parentNameMap.get(parentId)) {
+          const parentName = `${parentPerson.Name?.First || ''} ${parentPerson.Name?.Last || ''}`.trim();
+          if (parentName) parentNameMap.set(parentId, parentName);
+        }
+        if (!parentEmailMap.get(parentId) && parentPerson.ContactDetails?.Emails?.length > 0) {
+          const loginEmail = parentPerson.ContactDetails.Emails.find((e: any) => e.IsLogin || e.IsPrimary);
+          const email = loginEmail?.Address || parentPerson.ContactDetails.Emails[0]?.Address;
+          if (email) parentEmailMap.set(parentId, email);
+        }
+        if (!parentPhoneMap.get(parentId) && parentPerson.ContactDetails?.PhoneNumbers?.length > 0) {
+          const mobilePhone = parentPerson.ContactDetails.PhoneNumbers.find((p: any) =>
+            p.Type === 'Mobile' || p.Type === 'Cell' || p.TypeID === 0 || p.TypeID === 2,
+          );
+          const phone = mobilePhone?.Number || parentPerson.ContactDetails.PhoneNumbers[0]?.Number;
+          if (phone) parentPhoneMap.set(parentId, phone);
+        }
+      }
+    }
+    console.log(`  Parents with names: ${parentNameMap.size}`);
+    console.log(`  Parents with emails: ${parentEmailMap.size}`);
+    console.log(`  Parents with phones: ${parentPhoneMap.size}`);
 
     if (enrolledPersonIdArray.length > 0) {
       console.log('\n--- FETCHING HOUSEHOLD ADDRESSES (family + person contact) ---');
@@ -3669,20 +3726,13 @@ async function performFullSync(
         }
 
         const dbActive = dbActiveStaffCount ?? 0;
-        // Skip cleanup when CM response looks incomplete (prevents mass wrongful inactivation).
-        // Early-season / small rosters (e.g. TLW 2027 with ~13 hires) must still inactivate rollover copies.
-        const looksLikePartialMidSeasonResponse =
-          cmActiveCount >= 50 &&
-          cmActiveCount < 100 &&
-          dbActive > 0 &&
-          cmActiveCount >= Math.floor(dbActive * 0.15) &&
-          cmActiveCount < Math.floor(dbActive * 0.85);
+        // Skip only a clearly incomplete response. A 50–99 person active list is a real
+        // day-camp roster, and people missing from it should be marked inactive.
         const skipStaffInactivation =
           cmActiveCount === 0 ||
           (cmActiveCount >= 100 &&
             dbActive > 0 &&
-            cmActiveCount < Math.floor(dbActive * 0.85)) ||
-          looksLikePartialMidSeasonResponse;
+            cmActiveCount < Math.floor(dbActive * 0.85));
 
         if (skipStaffInactivation) {
           console.warn(

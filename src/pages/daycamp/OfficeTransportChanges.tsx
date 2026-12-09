@@ -127,6 +127,7 @@ export default function OfficeTransportChanges() {
         .select("id, name, group_name")
         .eq("company_id", currentCompany.id)
         .eq("season", currentSeason)
+        .neq("status", "inactive")
         .order("name");
       setCampers((data ?? []) as Camper[]);
     };

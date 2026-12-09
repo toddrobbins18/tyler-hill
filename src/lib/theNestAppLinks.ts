@@ -2,6 +2,6 @@
 export const THE_NEST_IOS_APP_STORE_URL =
   "https://apps.apple.com/us/app/the-nest-tlc-family/id6763242164";
 
-/** Google Play listing for The Nest (package from the Expo app config). */
+/** Google Play listing for The Nest (package: com.thenest.camp). */
 export const THE_NEST_ANDROID_PLAY_STORE_URL =
-  "https://play.google.com/store/apps/details?id=com.anonymous.datacampmobile";
+  "https://play.google.com/store/apps/details?id=com.thenest.camp";

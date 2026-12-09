@@ -480,15 +480,16 @@ export function buildPendingChangeSheetRows(options: {
   });
 
   const dataRows = reportRows.slice(1).map(reportRowToChangeSheet);
-  return dataRows.filter((row) =>
-    rowMatchesChangeSheetFilter(
+  return dataRows.filter((row) => {
+    if (row.source === "Office change") return true;
+    return rowMatchesChangeSheetFilter(
       row,
       selectionFilter,
       routeMeta,
       coreStops,
       parentTransportCampers,
-    ),
-  );
+    );
+  });
 }
 
 export function sortChangeSheetRowsByBus(

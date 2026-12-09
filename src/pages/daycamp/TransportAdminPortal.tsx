@@ -137,15 +137,21 @@ export default function TransportAdminPortal() {
     };
   }, [currentCompany?.id, load]);
 
+  const officePending = useMemo(
+    () => exceptions.filter((e) => e.source === "office_change" && e.appliedToRoutes === false),
+    [exceptions],
+  );
+
   const pendingCount = useMemo(() => {
-    if (!dashboard) return 0;
+    if (!dashboard) return officePending.length;
     return (
       dashboard.pendingPickups.length +
       dashboard.pendingAbsences.length +
       dashboard.pendingNurse.length +
-      dashboard.pendingSwim.length
+      dashboard.pendingSwim.length +
+      officePending.length
     );
-  }, [dashboard]);
+  }, [dashboard, officePending.length]);
 
   const onRoutesCount = useMemo(
     () => exceptions.filter((e) => e.appliedToRoutes).length,
@@ -184,6 +190,16 @@ export default function TransportAdminPortal() {
     if (error) toast.error(error.message);
     else {
       toast.success("Swim lesson approved — camper off bus for that run");
+      void load();
+    }
+  };
+
+  const approveOffice = async (id: string | undefined, name: string) => {
+    if (!id) return;
+    const { error } = await supabase.from("office_transport_changes").update({ done: true }).eq("id", id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success(`${name} approved — will show on the bus list`);
       void load();
     }
   };
@@ -299,6 +315,15 @@ export default function TransportAdminPortal() {
                 subtitle="Swim lesson · Parent confirmed"
                 detail={s.instructor ?? undefined}
                 onApprove={() => void approveSwim(s.id)}
+              />
+            ))}
+            {officePending.map((o) => (
+              <PendingCard
+                key={o.recordId ?? o.camperName}
+                title={o.camperName}
+                subtitle="Office phone change"
+                detail={o.detail}
+                onApprove={() => void approveOffice(o.recordId, o.camperName)}
               />
             ))}
           </TabsContent>

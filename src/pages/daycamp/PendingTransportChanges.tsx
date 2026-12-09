@@ -214,6 +214,22 @@ export default function PendingTransportChanges() {
     }
   };
 
+  const approveOffice = async (camper: string) => {
+    if (!currentCompany?.id) return;
+    const { error } = await supabase
+      .from("office_transport_changes")
+      .update({ done: true })
+      .eq("company_id", currentCompany.id)
+      .eq("change_date", sheetDate)
+      .ilike("camper_name", camper)
+      .eq("done", false);
+    if (error) toast.error(error.message);
+    else {
+      toast.success(`${camper} approved — will show on the bus list`);
+      void loadPending();
+    }
+  };
+
   const findAction = (row: TransportChangeSheetRow) =>
     actions.find((a) => {
       if (a.camper.toLowerCase() !== row.camper.toLowerCase()) return false;
@@ -277,6 +293,7 @@ export default function PendingTransportChanges() {
             <div className="space-y-3">
               {rows.map((row, i) => {
                 const action = findAction(row);
+                const isOffice = row.source.toLowerCase().includes("office");
                 return (
                   <div key={`${row.camper}-${i}`} className="rounded-lg border border-amber-200 bg-amber-50/50 p-3">
                     <div className="flex items-center justify-between gap-2">
@@ -290,6 +307,11 @@ export default function PendingTransportChanges() {
                     {row.notes ? <p className="text-xs italic">{row.notes}</p> : null}
                     {action ? (
                       <Button size="sm" className="mt-2" onClick={() => void approve(action)}>
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                        Approve
+                      </Button>
+                    ) : isOffice ? (
+                      <Button size="sm" className="mt-2" onClick={() => void approveOffice(row.camper)}>
                         <CheckCircle2 className="mr-2 h-4 w-4" />
                         Approve
                       </Button>

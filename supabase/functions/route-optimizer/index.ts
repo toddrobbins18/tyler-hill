@@ -14,6 +14,105 @@ const jsonResponse = (payload: Record<string, unknown>, status = 200) =>
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 
+type OsrmDriving = {
+  legDurationsSec: number[];
+  steps: {
+    instruction: string;
+    name: string;
+    distanceMi: number;
+    durationSec: number;
+    type: number;
+    segmentIndex: number;
+  }[];
+  totalDistanceMi: number;
+  totalDurationSec: number;
+};
+
+/** Used when OpenRouteService has no key or returns no steps. */
+async function fetchOsrmDriving(coordinates: [number, number][]): Promise<OsrmDriving | null> {
+  if (coordinates.length < 2) return null;
+  const coordStr = coordinates.map(([lng, lat]) => `${lng},${lat}`).join(";");
+  try {
+    const res = await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=false&steps=true`,
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const route = data?.routes?.[0];
+    if (!route) return null;
+    const legs = Array.isArray(route.legs) ? route.legs : [];
+    const steps: OsrmDriving["steps"] = [];
+    legs.forEach((leg: { steps?: unknown[] }, segIdx: number) => {
+      for (const raw of leg.steps ?? []) {
+        const step = raw as {
+          maneuver?: { type?: string; modifier?: string };
+          name?: string;
+          distance?: number;
+          duration?: number;
+        };
+        const maneuverType = String(step.maneuver?.type || "");
+        if (maneuverType === "arrive") continue;
+        const maneuver = maneuverType.replace(/_/g, " ").trim();
+        const modifier = String(step.maneuver?.modifier || "").replace(/_/g, " ").trim();
+        const name = String(step.name || "").trim();
+        const turn = [maneuver, modifier].filter(Boolean).join(" ");
+        const meters = Number(step.distance) || 0;
+        steps.push({
+          instruction: name && turn ? `${turn} onto ${name}` : turn || name || "Continue",
+          name,
+          distanceMi: meters / 1609.344,
+          durationSec: Number(step.duration) || 0,
+          type: 0,
+          segmentIndex: segIdx,
+        });
+      }
+    });
+    return {
+      legDurationsSec: legs.map((leg: { duration?: number }) => Number(leg?.duration) || 0),
+      steps,
+      totalDistanceMi: (Number(route.distance) || 0) / 1609.344,
+      totalDurationSec: Number(route.duration) || 0,
+    };
+  } catch (err) {
+    console.warn("OSRM fallback failed", err);
+    return null;
+  }
+}
+
+async function osrmLegResponse(coordinates: [number, number][]) {
+  const osrm = await fetchOsrmDriving(coordinates);
+  if (
+    osrm &&
+    osrm.legDurationsSec.length === coordinates.length - 1 &&
+    osrm.legDurationsSec.some((seconds) => seconds > 0)
+  ) {
+    return jsonResponse({ legDurationsSec: osrm.legDurationsSec });
+  }
+  return jsonResponse({
+    legDurationsSec: [],
+    warning: "Road times unavailable — using estimated stop times.",
+  });
+}
+
+async function osrmDirectionsResponse(coordinates: [number, number][], includeGeometry: boolean) {
+  const osrm = await fetchOsrmDriving(coordinates);
+  if (osrm && osrm.steps.length > 0) {
+    return jsonResponse({
+      totalDistanceMi: osrm.totalDistanceMi,
+      totalDurationSec: osrm.totalDurationSec,
+      steps: osrm.steps,
+      geometry: includeGeometry ? [] : undefined,
+    });
+  }
+  return jsonResponse({
+    totalDistanceMi: 0,
+    totalDurationSec: 0,
+    steps: [],
+    geometry: includeGeometry ? [] : undefined,
+    warning: "Turn-by-turn directions are unavailable right now.",
+  });
+}
+
 interface GeocodeReq { action: "geocode"; address: string; }
 interface GeocodeBatchReq { action: "geocodeBatch"; addresses: string[]; concurrency?: number; }
 interface OptimizeReq {
@@ -636,19 +735,9 @@ Deno.serve(async (req) => {
     if (body.action === "directions" || body.action === "legDurations") {
       const includeGeometry = body.action === "directions" && body.includeGeometry === true;
       if (!ORS_KEY) {
-        if (body.action === "legDurations") {
-          return jsonResponse({
-            legDurationsSec: [],
-            warning: "OPENROUTESERVICE_API_KEY is not configured — using estimated stop times.",
-          });
-        }
-        return jsonResponse({
-          totalDistanceMi: 0,
-          totalDurationSec: 0,
-          steps: [],
-          geometry: includeGeometry ? [] : undefined,
-          warning: "OPENROUTESERVICE_API_KEY is not configured — turn-by-turn directions unavailable.",
-        });
+        const coordinates = Array.isArray(body.coordinates) ? body.coordinates as [number, number][] : [];
+        if (body.action === "legDurations") return osrmLegResponse(coordinates);
+        return osrmDirectionsResponse(coordinates, includeGeometry);
       }
       if (!Array.isArray(body.coordinates) || body.coordinates.length < 2) {
         if (body.action === "legDurations") {
@@ -711,22 +800,9 @@ Deno.serve(async (req) => {
       }
 
       if (!result.ok) {
-        // Graceful fallback: return empty geometry so the map omits the route line
-        // instead of drawing misleading straight segments across water.
         console.error(`ORS directions failed [${result.status}] after ${retries} retries:`, JSON.stringify(result.data));
-        if (body.action === "legDurations") {
-          return jsonResponse({
-            legDurationsSec: [],
-            warning: `ORS unavailable (${result.status}) — using estimated stop times.`,
-          });
-        }
-        return new Response(JSON.stringify({
-          totalDistanceMi: 0,
-          totalDurationSec: 0,
-          steps: [],
-          geometry: includeGeometry ? [] : undefined,
-          warning: `ORS unavailable (${result.status}) — route line hidden until road geometry is available.`,
-        }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        if (body.action === "legDurations") return osrmLegResponse(coords);
+        return osrmDirectionsResponse(coords, includeGeometry);
       }
 
       const data = result.data;
@@ -755,6 +831,7 @@ Deno.serve(async (req) => {
           segmentIndex: segIdx,
         }))
       );
+      if (steps.length === 0) return osrmDirectionsResponse(coords, includeGeometry);
       return new Response(JSON.stringify({
         totalDistanceMi: route?.summary?.distance ?? 0,
         totalDurationSec: route?.summary?.duration ?? 0,
