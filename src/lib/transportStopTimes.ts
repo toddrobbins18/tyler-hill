@@ -364,7 +364,19 @@ export function routeStopListLines(
   }
 
   const street = shortStopStreet(stop.address);
-  const names = (stop.camperNames ?? []).filter(Boolean);
+  const storedNames = (stop.camperNames ?? []).map((n) => n.trim()).filter(Boolean);
+  const fallbackName = stop.name?.trim() ?? "";
+  const fallbackIsStreet =
+    !fallbackName ||
+    fallbackName === street ||
+    fallbackName === stop.address.trim();
+  const fallbackLooksLikePerson = fallbackName.includes(" ");
+  const names =
+    storedNames.length > 0
+      ? storedNames
+      : !fallbackIsStreet && fallbackLooksLikePerson
+        ? [fallbackName]
+        : [];
   const assignedKeys = new Set(names.map((n) => n.trim().toLowerCase()));
   const pending = (options.pendingNames ?? [])
     .filter(Boolean)

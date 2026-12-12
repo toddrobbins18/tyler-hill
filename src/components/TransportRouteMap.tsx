@@ -56,6 +56,8 @@ interface TransportRouteMapProps {
   onAssignCamper?: (camperId: number, routeId: number) => void;
   onAssignCampers?: (camperIds: number[], routeId: number) => void;
   onRequestNewRouteForCampers?: (camperIds: number[]) => void;
+  /** Move the map to this pin. Change `key` to focus again. */
+  focusPoint?: { lat: number; lng: number; key: string } | null;
 }
 
 declare global {
@@ -146,6 +148,7 @@ export function TransportRouteMap({
   onAssignCamper,
   onAssignCampers,
   onRequestNewRouteForCampers,
+  focusPoint = null,
 }: TransportRouteMapProps) {
   const mapRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<L.Map | null>(null);
@@ -177,6 +180,7 @@ export function TransportRouteMap({
   const visibleRoutesKey = useMemo(() => routes.map((r) => r.id).join(","), [routes]);
   /** Last routes key we auto-fit to — avoid fitBounds on reorder/optimize (same bus set, same pins). */
   const lastAutoFitRoutesKeyRef = useRef<string | null>(null);
+  const lastFocusKeyRef = useRef<string | null>(null);
 
   const roadFetchSignature = useMemo(
     () =>
@@ -568,6 +572,16 @@ export function TransportRouteMap({
       lastAutoFitRoutesKeyRef.current = visibleRoutesKey;
     }
   }, [visibleRoutesKey, bounds]);
+
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    if (!map || !focusPoint) return;
+    if (lastFocusKeyRef.current === focusPoint.key) return;
+    if (!isValidRouteCoordinate(focusPoint.lat, focusPoint.lng)) return;
+    lastFocusKeyRef.current = focusPoint.key;
+    map.setView([focusPoint.lat, focusPoint.lng], 16);
+    lastAutoFitRoutesKeyRef.current = visibleRoutesKey;
+  }, [focusPoint, visibleRoutesKey]);
 
   useEffect(() => {
     syncAllPolylines();

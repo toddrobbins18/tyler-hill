@@ -186,14 +186,19 @@ export default function UserApprovals() {
             const existingCompany = companies.find(c => c.id === user.company_id);
             const selectedCompanyId = selectedCompanies[user.id];
             const canApprove = !!selectedCompanyId;
+            const fullName = typeof user.full_name === "string" ? user.full_name.trim() : "";
+            const email = typeof user.email === "string" ? user.email.trim() : "";
+            const title = fullName || email || "No Name";
             
             return (
               <Card key={user.id} className="hover:shadow-lg transition-shadow">
                 <CardHeader>
                   <div className="flex justify-between items-start">
-                    <div className="flex-1">
-                      <CardTitle className="text-lg">{user.full_name || "No Name"}</CardTitle>
-                      <p className="text-sm text-muted-foreground mt-1">{user.email}</p>
+                    <div className="flex-1 min-w-0">
+                      <CardTitle className="text-lg break-words">{title}</CardTitle>
+                      {fullName && email ? (
+                        <p className="text-sm text-muted-foreground mt-1 break-all">{email}</p>
+                      ) : null}
                     </div>
                     <Badge variant="outline" className="flex items-center gap-1">
                       <Clock className="h-3 w-3" />

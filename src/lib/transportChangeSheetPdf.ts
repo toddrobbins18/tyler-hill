@@ -127,7 +127,7 @@ function drawTableHeader(doc: jsPDF, margin: number, y: number, tableRight: numb
   doc.setFont("helvetica", "normal");
   const bottom = y + HEADER_HEIGHT;
   doc.setLineWidth(0.35);
-  doc.line(margin, y, tableRight, bottom);
+  doc.line(margin, y, tableRight, y);
   doc.line(margin, bottom, tableRight, bottom);
   return bottom;
 }

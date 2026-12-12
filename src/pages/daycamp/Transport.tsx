@@ -14,7 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { NotePresetButtons } from "@/components/NotePresetButtons";
 import { PARENT_TRANSPORT_NOTE_PRESETS } from "@/lib/transportNotePresets";
 import { TransportRouteMap } from "@/components/TransportRouteMap";
-import { Bus, MapPin, Users, Plus, FileText, Map as MapIcon, Route as RouteIcon, UserRound, Sun, Moon, Upload, Download, UserPlus, X, Sparkles, TrendingDown, ArrowRight, Pencil, Trash2, Maximize2, Minimize2, Eye, EyeOff, History, LayoutTemplate, Database, Car, CornerDownRight, Clock, Undo2, FlaskConical, CheckCircle2, Pin, Search, Printer } from "lucide-react";
+import { Bus, MapPin, Users, Plus, FileText, Map as MapIcon, Route as RouteIcon, UserRound, Sun, Moon, Upload, Download, UserPlus, X, Sparkles, TrendingDown, ArrowRight, Pencil, Trash2, Maximize2, Minimize2, Eye, EyeOff, History, LayoutTemplate, Database, Car, CornerDownRight, Clock, Undo2, FlaskConical, CheckCircle2, Pin, Search, Printer, GripVertical } from "lucide-react";
 import { pickFirst } from "@/lib/csv";
 import { isSpreadsheetFileName, loadSpreadsheetRowsFromFile } from "@/lib/spreadsheetImport";
 import {
@@ -234,7 +234,7 @@ interface RouteStop {
   pickupTime: string;
   passengers: number;
   camperNames?: string[];
-  stopRole?: "counselor";
+  stopRole?: "counselor" | "guest";
 }
 
 interface Route {
@@ -627,6 +627,14 @@ export default function Transport() {
   const [visibleRoutes, setVisibleRoutes] = useState<number[]>([]);
   const [focusedSidebarRouteId, setFocusedSidebarRouteId] = useState<number | null>(null);
   const [busSidebarSearch, setBusSidebarSearch] = useState("");
+  const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number; key: string } | null>(null);
+  const [nonCamperStop, setNonCamperStop] = useState<{
+    open: boolean;
+    routeId: number | null;
+    name: string;
+    address: string;
+    saving: boolean;
+  }>({ open: false, routeId: null, name: "", address: "", saving: false });
   const mapDefaultRoutesAppliedRef = useRef(false);
   const [timeOfDay, setTimeOfDay] = useState<"am" | "pm">("am");
   const [boardSettings, setBoardSettings] = useState<TransportBoardSettings>(
@@ -1756,8 +1764,8 @@ export default function Transport() {
       stopLabels,
       mapStops,
     });
+    const coordinates = directionStops.map(s => [s.lng, s.lat] as [number, number]);
     try {
-      const coordinates = directionStops.map(s => [s.lng, s.lat] as [number, number]);
       const { data, error } = await supabase.functions.invoke("route-optimizer", {
         body: { action: "directions", coordinates },
       });
@@ -1790,6 +1798,18 @@ export default function Transport() {
         steps,
       }));
     } catch (e) {
+      const osrm = await fetchOsrmTurnByTurn(coordinates);
+      if (osrm && osrm.steps.length > 0) {
+        setDirectionsDialog((prev) => ({
+          ...prev,
+          loading: false,
+          error: null,
+          totalDistanceMi: osrm.totalDistanceMi,
+          totalDurationSec: osrm.totalDurationSec,
+          steps: osrm.steps,
+        }));
+        return;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       setDirectionsDialog(prev => ({ ...prev, loading: false, error: msg }));
     }
@@ -2099,6 +2119,8 @@ export default function Transport() {
     routeName: string;
     camperName: string;
     address: string;
+    lat: number;
+    lng: number;
   };
 
   const sidebarCamperHits = useMemo((): SidebarCamperHit[] => {
@@ -2122,6 +2144,8 @@ export default function Transport() {
               routeName: route.name,
               camperName,
               address,
+              lat: stop.lat,
+              lng: stop.lng,
             });
           }
         }
@@ -2156,6 +2180,70 @@ export default function Transport() {
     () => displayRoutes.reduce((sum, r) => sum + countBlankOpenStopsOnRoute(r.stops), 0),
     [displayRoutes],
   );
+
+  const reorderBuses = useCallback((fromId: number, toId: number) => {
+    if (fromId === toId) return;
+    setRouteMeta((prev) => {
+      const next = [...prev];
+      const from = next.findIndex((r) => r.id === fromId);
+      const to = next.findIndex((r) => r.id === toId);
+      if (from < 0 || to < 0) return prev;
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    });
+    markRoutesConfigured("manual");
+  }, [markRoutesConfigured]);
+
+  const addNonCamperStop = useCallback(async () => {
+    const routeId = nonCamperStop.routeId;
+    const name = nonCamperStop.name.trim();
+    const address = nonCamperStop.address.trim();
+    if (routeId == null || !name || !address) {
+      toast({ title: "Name and address are required", variant: "destructive" });
+      return;
+    }
+    setNonCamperStop((prev) => ({ ...prev, saving: true }));
+    const geo = await geocodeAddress(address);
+    if (!isGeocodePoint(geo)) {
+      toast({
+        title: "Could not map address",
+        description: geocodeFailureMessage(geo, address),
+        variant: "destructive",
+      });
+      setNonCamperStop((prev) => ({ ...prev, saving: false }));
+      return;
+    }
+    let lat = geo.lat;
+    let lng = geo.lng;
+    if (useNsMappoint) {
+      const pin = snapToBundledGeocode(address, lat, lng);
+      lat = pin.lat;
+      lng = pin.lng;
+    }
+    const stop: RouteStop = {
+      name,
+      address,
+      lat,
+      lng,
+      pickupTime: "TBD",
+      passengers: 1,
+      camperNames: [name],
+      stopRole: "guest",
+    };
+    setCoreStops((prev) => ({
+      ...prev,
+      [routeId]: [...(prev[routeId] || []), stop],
+    }));
+    markRoutesConfigured("manual");
+    toast({ title: "Stop added", description: `${name} is on this bus for times and directions.` });
+    setNonCamperStop({ open: false, routeId: null, name: "", address: "", saving: false });
+  }, [geocodeAddress, geocodeFailureMessage, markRoutesConfigured, nonCamperStop.address, nonCamperStop.name, nonCamperStop.routeId, toast, useNsMappoint]);
+
+  const focusMapPin = useCallback((lat: number, lng: number, key: string) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+    setMapFocus({ lat, lng, key });
+  }, []);
 
   const focusSidebarRoute = useCallback((routeId: number) => {
     setFocusedSidebarRouteId(routeId);
@@ -3848,47 +3936,27 @@ export default function Transport() {
       if (targetRouteId !== undefined && options?.fromFirstStop) {
         const before = coreStops[targetRouteId] || [];
         const beforeConsolidated = consolidateRouteStopsByAddress(before);
-        const assignResult = assignCampersDuringOptimize({
-          coreStops: { ...coreStops, [targetRouteId]: beforeConsolidated },
-          routeMeta,
-          unplottedCampers,
-          priorMap,
-          limitToBusIds: [targetRouteId],
-        });
-        const withCampers = assignResult.coreStops[targetRouteId] ?? beforeConsolidated;
-        const routeReassignments = assignResult.placed.map((p) => ({
-          name: p.name,
-          from: "Unplotted",
-          to: routeMeta.find((r) => r.id === p.busNumber)?.bus || `Bus ${p.busNumber}`,
-        }));
-        const optimized = reorderRouteForOptimize(withCampers, {
+        const optimized = reorderRouteForOptimize(beforeConsolidated, {
           fromFirstStop: true,
           pinnedKeys: pinnedKeysForRoute(targetRouteId),
         });
         proposedCore[targetRouteId] = optimized;
 
         const meta = routeMeta.find((r) => r.id === targetRouteId);
-        let beforeMiles = 0;
-        let afterMiles = 0;
-        let reorderedRoutes = 0;
         const beforeMi = routeMiles(before);
         const afterMi = routeMiles(optimized);
-        beforeMiles = beforeMi;
-        afterMiles = afterMi;
         const beforeSeq = beforeConsolidated.map((s) => s.address).join("|");
         const afterSeq = optimized.map((s) => s.address).join("|");
         const reordered = beforeSeq !== afterSeq && beforeConsolidated.length > 1;
-        const addedCampers = assignResult.placed.map((p) => p.name);
-        if (reordered || addedCampers.length > 0) reorderedRoutes = 1;
 
         setOptimizePreview({
           open: true,
           proposedCore,
-          proposedUnplotted: assignResult.unplottedCampers,
-          beforeMiles,
-          afterMiles,
-          reassignments: routeReassignments,
-          reorderedRoutes,
+          proposedUnplotted: unplottedCampers,
+          beforeMiles: beforeMi,
+          afterMiles: afterMi,
+          reassignments: [],
+          reorderedRoutes: reordered ? 1 : 0,
           perRoute: [{
             id: targetRouteId,
             name: meta?.name || `Route ${targetRouteId}`,
@@ -3897,32 +3965,19 @@ export default function Transport() {
             afterMi,
             beforeStops: beforeConsolidated.length,
             afterStops: optimized.length,
-            changed: reordered || beforeConsolidated.length !== optimized.length || addedCampers.length > 0,
-            addedCampers,
+            changed: reordered,
+            addedCampers: [],
           }],
           selectedRouteIds: [targetRouteId],
         });
         return;
       }
 
-      // Single-bus optimize: assign unplotted campers to open stops, then reorder.
+      // Single-bus optimize reorders the stops already on that bus.
       if (targetRouteId !== undefined) {
         const before = coreStops[targetRouteId] || [];
         const beforeConsolidated = consolidateRouteStopsByAddress(before);
-        const assignResult = assignCampersDuringOptimize({
-          coreStops: { ...coreStops, [targetRouteId]: beforeConsolidated },
-          routeMeta,
-          unplottedCampers,
-          priorMap,
-          limitToBusIds: [targetRouteId],
-        });
-        const withCampers = assignResult.coreStops[targetRouteId] ?? beforeConsolidated;
-        const routeReassignments = assignResult.placed.map((p) => ({
-          name: p.name,
-          from: "Unplotted",
-          to: routeMeta.find((r) => r.id === p.busNumber)?.bus || `Bus ${p.busNumber}`,
-        }));
-        const optimized = reorderRouteForOptimize(withCampers, {
+        const optimized = reorderRouteForOptimize(beforeConsolidated, {
           pinnedKeys: pinnedKeysForRoute(targetRouteId),
         });
         proposedCore[targetRouteId] = optimized;
@@ -3933,16 +3988,15 @@ export default function Transport() {
         const beforeSeq = beforeConsolidated.map((s) => s.address).join("|");
         const afterSeq = optimized.map((s) => s.address).join("|");
         const reordered = beforeSeq !== afterSeq && beforeConsolidated.length > 1;
-        const addedCampers = assignResult.placed.map((p) => p.name);
 
         setOptimizePreview({
           open: true,
           proposedCore,
-          proposedUnplotted: assignResult.unplottedCampers,
+          proposedUnplotted: unplottedCampers,
           beforeMiles: beforeMi,
           afterMiles: afterMi,
-          reassignments: routeReassignments,
-          reorderedRoutes: reordered || addedCampers.length > 0 ? 1 : 0,
+          reassignments: [],
+          reorderedRoutes: reordered ? 1 : 0,
           perRoute: [{
             id: targetRouteId,
             name: meta?.name || `Route ${targetRouteId}`,
@@ -3951,8 +4005,8 @@ export default function Transport() {
             afterMi,
             beforeStops: beforeConsolidated.length,
             afterStops: optimized.length,
-            changed: reordered || beforeMi !== afterMi || beforeConsolidated.length !== optimized.length || addedCampers.length > 0,
-            addedCampers,
+            changed: reordered || beforeMi !== afterMi,
+            addedCampers: [],
           }],
           selectedRouteIds: [targetRouteId],
         });
@@ -5131,7 +5185,10 @@ export default function Transport() {
                       key={`${hit.routeId}-${hit.camperName}-${hit.address}`}
                       type="button"
                       className="block w-full rounded-md px-2 py-1.5 text-left text-[11px] hover:bg-background/80"
-                      onClick={() => focusSidebarRoute(hit.routeId)}
+                      onClick={() => {
+                        focusSidebarRoute(hit.routeId);
+                        focusMapPin(hit.lat, hit.lng, `${hit.routeId}-${hit.camperName}-${hit.address}`);
+                      }}
                     >
                       <span className="font-semibold text-foreground">{hit.camperName}</span>
                       <span className="text-muted-foreground">
@@ -5153,10 +5210,15 @@ export default function Transport() {
                 <div className="shrink-0 mb-2 rounded-lg border border-violet-500/30 bg-violet-500/5 px-2.5 py-2 text-[11px]">
                   <p className="font-semibold text-violet-800 dark:text-violet-200">Not on a route — unplotted</p>
                   {sidebarUnplottedHits.map((c) => (
-                    <p key={c.id} className="mt-1 text-muted-foreground">
+                    <button
+                      key={c.id}
+                      type="button"
+                      className="mt-1 block w-full rounded-md px-1 py-1 text-left text-muted-foreground hover:bg-background/80"
+                      onClick={() => focusMapPin(c.lat, c.lng, `unplotted-${c.id}`)}
+                    >
                       <span className="font-medium text-foreground">{c.name}</span>
                       {c.address ? ` · ${c.address}` : ""}
-                    </p>
+                    </button>
                   ))}
                 </div>
               )}
@@ -5261,6 +5323,19 @@ export default function Transport() {
                           : "opacity-50 hover:opacity-70"
                     }`}
                     onClick={() => selectRouteOnMap(r.id)}
+                    onDragOver={(e) => {
+                      if ([...e.dataTransfer.types].includes("text/x-bus-reorder")) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const raw = e.dataTransfer.getData("text/x-bus-reorder");
+                      if (!raw) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      reorderBuses(Number(raw), r.id);
+                    }}
                   >
                     <CardContent className="p-3">
                       <div className="flex items-start gap-2.5 shrink-0">
@@ -5272,6 +5347,37 @@ export default function Transport() {
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-medium truncate">{r.bus}</p>
                             <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                draggable
+                                onClick={(e) => e.stopPropagation()}
+                                onDragStart={(e) => {
+                                  e.stopPropagation();
+                                  e.dataTransfer.setData("text/x-bus-reorder", String(r.id));
+                                  e.dataTransfer.effectAllowed = "move";
+                                }}
+                                className="text-muted-foreground hover:text-primary p-1 rounded cursor-grab active:cursor-grabbing"
+                                title="Drag to reorder buses"
+                              >
+                                <GripVertical className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setNonCamperStop({
+                                    open: true,
+                                    routeId: r.id,
+                                    name: "",
+                                    address: "",
+                                    saving: false,
+                                  });
+                                }}
+                                className="text-muted-foreground hover:text-primary p-1 rounded transition-colors"
+                                title="Add a stop that is not a camper"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -5363,7 +5469,7 @@ export default function Transport() {
                           className={`scroll-pane-polished mt-2 pl-6 border-l-2 space-y-1.5 overflow-y-auto overscroll-y-contain pr-0.5 ${
                             isFocused || visibleRoutes.length <= 1
                               ? "max-h-[min(40vh,420px)]"
-                              : "max-h-[120px]"
+                              : "max-h-[240px]"
                           }`}
                           style={{ borderColor: r.color + "40" }}
                           onClick={(e) => e.stopPropagation()}
@@ -5583,6 +5689,7 @@ export default function Transport() {
                   allRoutes={routes}
                   campAddress={campLocation.address}
                   layoutReady={!boardLoading && !companyLoading && !authLoading}
+                  focusPoint={mapFocus}
                   onMoveStop={handleMoveStop}
                   onRemoveStop={handleRemoveStop}
                   unplottedCampers={unplottedForWeek}
@@ -5660,6 +5767,7 @@ export default function Transport() {
                     allRoutes={routes}
                     campAddress={campLocation.address}
                     layoutReady={!boardLoading && !companyLoading && !authLoading && mapFullscreen}
+                    focusPoint={mapFocus}
                     onMoveStop={handleMoveStop}
                     onRemoveStop={handleRemoveStop}
                     unplottedCampers={unplottedForWeek}
@@ -6512,6 +6620,53 @@ export default function Transport() {
       </Dialog>
 
       {/* Optimize Routes Preview Dialog */}
+      <Dialog
+        open={nonCamperStop.open}
+        onOpenChange={(open) => {
+          if (!open) setNonCamperStop({ open: false, routeId: null, name: "", address: "", saving: false });
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add non-camper stop</DialogTitle>
+            <DialogDescription>
+              Type a name and address, such as a counselor who is not in the camper roster. The stop is used for the drive time and turn-by-turn directions.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="non-camper-name">Name</Label>
+              <Input
+                id="non-camper-name"
+                value={nonCamperStop.name}
+                onChange={(e) => setNonCamperStop((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder="Counselor name"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="non-camper-address">Address</Label>
+              <Input
+                id="non-camper-address"
+                value={nonCamperStop.address}
+                onChange={(e) => setNonCamperStop((prev) => ({ ...prev, address: e.target.value }))}
+                placeholder="Street, city, state, zip"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setNonCamperStop({ open: false, routeId: null, name: "", address: "", saving: false })}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => void addNonCamperStop()} disabled={nonCamperStop.saving}>
+              {nonCamperStop.saving ? "Looking up address…" : "Add stop"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={optimizePreview.open} onOpenChange={(open) => { if (!open) setOptimizePreview(prev => ({ ...prev, open: false })); }}>
         <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>

@@ -138,7 +138,8 @@ describe("swimProgram", () => {
 
   it("filters level report columns by Red Cross view", () => {
     expect(swimLevelColumnVisible("red-cross-1", "goldfish-0")).toBe(true);
-    expect(swimLevelColumnVisible("red-cross-1", "minnow-0")).toBe(false);
+    expect(swimLevelColumnVisible("red-cross-1", "minnow-0")).toBe(true);
+    expect(swimLevelColumnVisible("red-cross-1", "tadpole-0")).toBe(true);
     expect(swimLevelColumnVisible("red-cross-2", "rc2Frog-0")).toBe(true);
     expect(swimLevelColumnVisible("red-cross-2", "goldfish-0")).toBe(false);
     expect(swimLevelColumnVisible("red-cross-3", "rc3Perch-0")).toBe(true);

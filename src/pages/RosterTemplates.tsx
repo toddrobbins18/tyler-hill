@@ -21,6 +21,7 @@ import {
   dedupeDivisionsForDropdown,
   getDivisionDropdownLabel,
 } from "@/lib/divisionFilterUtils";
+import { isTimberLakeCamp, isTimberLakeWest, isTylerHillCamp } from "@/lib/camps";
 
 interface RosterTemplate {
   id: string;
@@ -38,6 +39,29 @@ interface Child {
 }
 
 const CAMPERS_PAGE_SIZE = 1000;
+const SAVED_CAMPER_LOOKUP_PAGE = 200;
+
+async function loadChildNamesById(
+  companyId: string,
+  childIds: string[],
+): Promise<Record<string, string>> {
+  const names: Record<string, string> = {};
+  const unique = [...new Set(childIds.filter(Boolean))];
+  for (let from = 0; from < unique.length; from += SAVED_CAMPER_LOOKUP_PAGE) {
+    const slice = unique.slice(from, from + SAVED_CAMPER_LOOKUP_PAGE);
+    const { data, error } = await supabase
+      .from("children")
+      .select("id, name")
+      .eq("company_id", companyId)
+      .in("id", slice);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const name = row.name?.trim();
+      if (row.id && name) names[row.id] = name;
+    }
+  }
+  return names;
+}
 
 export default function RosterTemplates() {
   const { currentSeason } = useSeasonContext();
@@ -46,6 +70,7 @@ export default function RosterTemplates() {
 
   const [templates, setTemplates] = useState<RosterTemplate[]>([]);
   const [children, setChildren] = useState<Child[]>([]);
+  const [savedChildNames, setSavedChildNames] = useState<Record<string, string>>({});
   const [divisions, setDivisions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -113,8 +138,18 @@ export default function RosterTemplates() {
           (a.sort_order ?? 999) - (b.sort_order ?? 999)
         )
       }));
+      const currentIds = new Set(childRows.map((child) => child.id));
+      const savedIds = processedTemplates.flatMap((template) =>
+        (template.roster_template_children || []).map((child: { child_id: string }) => child.child_id),
+      );
+      const missingIds = savedIds.filter((id: string) => id && !currentIds.has(id));
+      const archivedNames = currentCompany?.id
+        ? await loadChildNamesById(currentCompany.id, missingIds)
+        : {};
+
       setTemplates(processedTemplates);
       setChildren(childRows);
+      setSavedChildNames(archivedNames);
       setDivisions(sortDivisionsAlternatingGender(divisionsResult.data || []));
     } catch (error) {
       console.error("Error fetching data:", error);
@@ -189,10 +224,10 @@ export default function RosterTemplates() {
       }
 
       const templateChildren = Array.from(selectedChildren)
-        .map(childId => {
-          const child = children.find(c => c.id === childId);
-          return { childId, name: child?.name || "" };
-        })
+        .map(childId => ({
+          childId,
+          name: children.find(c => c.id === childId)?.name || savedChildNames[childId] || "",
+        }))
         .sort((a, b) => compareByLastName({ name: a.name }, { name: b.name }))
         .map(({ childId }, index) => ({
           template_id: template.id,
@@ -246,10 +281,10 @@ export default function RosterTemplates() {
         .eq("template_id", editingTemplate.id);
 
       const templateChildren = Array.from(selectedChildren)
-        .map(childId => {
-          const child = children.find(c => c.id === childId);
-          return { childId, name: child?.name || "" };
-        })
+        .map(childId => ({
+          childId,
+          name: children.find(c => c.id === childId)?.name || savedChildNames[childId] || "",
+        }))
         .sort((a, b) => compareByLastName({ name: a.name }, { name: b.name }))
         .map(({ childId }, index) => ({
           template_id: editingTemplate.id,
@@ -322,19 +357,34 @@ export default function RosterTemplates() {
   };
 
   const getChildName = (childId: string) => {
-    return children.find(c => c.id === childId)?.name || "Unknown";
+    return children.find(c => c.id === childId)?.name || savedChildNames[childId] || "Unknown";
   };
 
-  // Check if current company is Tyler Hill or Timber Lake Camp
-  const isTylerHill = currentCompany?.slug === 'tyler-hill-camp';
-  const isTimberLake = currentCompany?.slug === 'timber-lake-camp';
+  const selectCurrentSeasonCampers = () => {
+    setSelectedChildren((prev) => {
+      const next = new Set(filteredChildren.map(c => c.id));
+      for (const id of prev) {
+        if (!children.some(c => c.id === id)) next.add(id);
+      }
+      return next;
+    });
+  };
 
-  if (!isTylerHill && !isTimberLake) {
+  const savedCampersNotThisSeason = Array.from(selectedChildren).filter(
+    (id) => !children.some((child) => child.id === id),
+  );
+
+  const rosterTemplatesEnabled =
+    isTylerHillCamp(currentCompany?.slug) ||
+    isTimberLakeCamp(currentCompany?.slug) ||
+    isTimberLakeWest(currentCompany?.slug);
+
+  if (!rosterTemplatesEnabled) {
     return (
       <div className="space-y-8">
         <div>
           <h1 className="text-3xl font-bold mb-2">Roster Templates</h1>
-          <p className="text-muted-foreground">This feature is only available for Tyler Hill Camp and Timber Lake Camp.</p>
+          <p className="text-muted-foreground">This feature is only available for Tyler Hill Camp, Timber Lake Camp, and Timber Lake West.</p>
         </div>
       </div>
     );
@@ -471,7 +521,7 @@ export default function RosterTemplates() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setSelectedChildren(new Set(filteredChildren.map(c => c.id)))}
+                    onClick={selectCurrentSeasonCampers}
                   >
                     Select All
                   </Button>
@@ -586,7 +636,7 @@ export default function RosterTemplates() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setSelectedChildren(new Set(filteredChildren.map(c => c.id)))}
+                    onClick={selectCurrentSeasonCampers}
                   >
                     Select All
                   </Button>
@@ -625,6 +675,31 @@ export default function RosterTemplates() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {savedCampersNotThisSeason.length > 0 && (
+                <div className="border rounded-md p-3 mb-3 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Saved on this template. They are not on this season's active roster.
+                  </p>
+                  {savedCampersNotThisSeason.map((childId) => (
+                    <div key={childId} className="flex items-center gap-2 p-2 hover:bg-muted/50 rounded">
+                      <Checkbox
+                        id={`edit-saved-${childId}`}
+                        checked
+                        onCheckedChange={(checked) => {
+                          if (checked) return;
+                          const next = new Set(selectedChildren);
+                          next.delete(childId);
+                          setSelectedChildren(next);
+                        }}
+                      />
+                      <label htmlFor={`edit-saved-${childId}`} className="flex-1 cursor-pointer text-sm">
+                        {getChildName(childId)}
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="border rounded-md p-3 max-h-[300px] overflow-y-auto space-y-2">
                 {filteredChildren.length === 0 ? (

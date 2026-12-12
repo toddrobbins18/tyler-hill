@@ -39,8 +39,20 @@ import {
   loadPaperAttendance,
   savePaperAttendanceSheet,
 } from "@/lib/paperAttendanceStore";
-import { campersOnRoute } from "@/lib/transportBusAttendance";
-import { loadGroupRoster, type GroupRosterCamper } from "@/lib/transportGroupAttendance";
+import {
+  campersOnRoute,
+  loadBusAttendance,
+  type BusAttendanceMap,
+} from "@/lib/transportBusAttendance";
+import {
+  buildCamperBusStatus,
+  findAttendanceConflicts,
+  loadGroupAttendance,
+  loadGroupRoster,
+  type AttendanceConflict,
+  type GroupAttendanceMap,
+  type GroupRosterCamper,
+} from "@/lib/transportGroupAttendance";
 import { PARENT_TRANSPORT_CHANGE_SHEET_BUS } from "@/lib/transportParentTransport";
 import {
   normalizeTransportBoardForSeason,
@@ -86,6 +98,11 @@ export default function ConflictReview() {
   const [clearing, setClearing] = useState(false);
   const [busAbsents, setBusAbsents] = useState<PaperAbsentCamper[]>([]);
   const [groupAbsents, setGroupAbsents] = useState<PaperAbsentCamper[]>([]);
+  const [groupAttendance, setGroupAttendance] = useState<GroupAttendanceMap>({});
+  const [busAttendanceByRun, setBusAttendanceByRun] = useState<{ am: BusAttendanceMap; pm: BusAttendanceMap }>({
+    am: {},
+    pm: {},
+  });
   const pendingScanAbsents = useRef<Set<string> | null>(null);
   const scanInFlight = useRef(false);
 
@@ -102,6 +119,18 @@ export default function ConflictReview() {
     () => reviewPaperAttendance(busAbsents, groupAbsents),
     [busAbsents, groupAbsents],
   );
+
+  const paperlessConflicts = useMemo(() => {
+    const rows: (AttendanceConflict & { run: "AM" | "PM" })[] = [];
+    for (const run of ["am", "pm"] as const) {
+      const roster = routeMeta.flatMap((route) => campersOnRoute(route.id, coreStops[route.id] ?? []));
+      const busStatus = buildCamperBusStatus(roster, busAttendanceByRun[run]);
+      for (const conflict of findAttendanceConflicts(busStatus, groupRoster, groupAttendance)) {
+        rows.push({ ...conflict, run: run === "am" ? "AM" : "PM" });
+      }
+    }
+    return rows;
+  }, [busAttendanceByRun, coreStops, groupAttendance, groupRoster, routeMeta]);
 
   const busOptions = useMemo(() => {
     const buses = routeMeta.map((r) => r.bus);
@@ -157,9 +186,16 @@ export default function ConflictReview() {
 
   const loadLists = useCallback(async () => {
     if (!companyId) return;
-    const paper = await loadPaperAttendance(supabase, companyId, currentSeason, sheetDate);
+    const [paper, groupAtt, busAm, busPm] = await Promise.all([
+      loadPaperAttendance(supabase, companyId, currentSeason, sheetDate),
+      loadGroupAttendance(supabase, companyId, currentSeason, sheetDate),
+      loadBusAttendance(supabase, companyId, currentSeason, sheetDate, "am"),
+      loadBusAttendance(supabase, companyId, currentSeason, sheetDate, "pm"),
+    ]);
     setBusAbsents(paper.bus);
     setGroupAbsents(paper.group);
+    setGroupAttendance(groupAtt.records);
+    setBusAttendanceByRun({ am: busAm.records, pm: busPm.records });
   }, [companyId, currentSeason, sheetDate]);
 
   useEffect(() => {
@@ -690,13 +726,26 @@ export default function ConflictReview() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Conflicts</CardTitle>
-            <CardDescription>Group-only marks stay here. Bus-only marks still go on the change sheet.</CardDescription>
+            <CardDescription>
+              Paper scans that disagree, and paperless marks where the bus and the group do not match.
+            </CardDescription>
           </CardHeader>
           <CardContent className="text-sm">
-            {review.busOnly.length === 0 && review.groupOnly.length === 0 ? (
+            {review.busOnly.length === 0 && review.groupOnly.length === 0 && paperlessConflicts.length === 0 ? (
               <p className="text-muted-foreground">No conflicts.</p>
             ) : (
-              <div className="max-h-[240px] overflow-y-auto space-y-1 pr-1">
+              <div className="max-h-[280px] overflow-y-auto space-y-1 pr-1">
+                {paperlessConflicts.map((row) => (
+                  <div key={`pl-${row.run}-${row.camperName}`} className="flex justify-between gap-2">
+                    <span>
+                      {row.camperName}
+                      <span className="text-xs text-muted-foreground"> · {row.groupName}</span>
+                    </span>
+                    <Badge variant="outline" className="text-[10px] shrink-0">
+                      {row.run} bus {row.busStatus}, group {row.groupStatus}
+                    </Badge>
+                  </div>
+                ))}
                 {review.busOnly.map((row) => (
                   <div key={`bo-${row.camperName}`} className="flex justify-between gap-2">
                     <span>{row.camperName}</span>

@@ -61,7 +61,7 @@ const SWIM_TEST_NOTE_INLINE = [
   "Backfloat form needs work",
   "PASSED",
 ] as const;
-import { swimProgressEmailSupported } from "@/lib/swimProgressSkills";
+import { getSwimProgressLevelDef, swimProgressEmailSupported } from "@/lib/swimProgressSkills";
 import OperationLivePanel from "@/components/admin/OperationLivePanel";
 import type { OperationStep } from "@/lib/operationLiveLog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -378,6 +378,20 @@ function TestNoteSelect({ value, onChange }: { value: string; onChange: (v: stri
 }
 
 /** Sheet-style A / W / — toggle */
+function chartLineLabel(
+  view: SwimLevelReportView,
+  nestKey: string,
+  fallback: string,
+): string {
+  if (view !== "red-cross-1") return fallback;
+  const def = getSwimProgressLevelDef("red-cross-1");
+  const skills = [
+    ...(def?.groups.flatMap((group) => group.skills) ?? []),
+    ...(def?.exitSkills ?? []),
+  ];
+  return skills.find((skill) => skill.nestKey === nestKey)?.label ?? fallback;
+}
+
 function SkillToggle({ value, onChange }: { value: SkillStatus; onChange: (v: SkillStatus) => void }) {
   const options: SkillStatus[] = ["—", "A", "W"];
   return (
@@ -399,7 +413,7 @@ function SkillToggle({ value, onChange }: { value: SkillStatus; onChange: (v: Sk
               : "bg-background/40 text-muted-foreground hover:bg-muted/60",
           )}
         >
-          {opt}
+          {opt === "A" ? "✓" : opt}
         </button>
       ))}
     </div>
@@ -1728,7 +1742,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                         swimLevelColumnVisible(levelReportView, `goldfish-${n - 1}`) && (
                           <SortableHeader
                             key={`g${n}`}
-                            label={`Goldfish 1A${n}`}
+                            label={chartLineLabel(levelReportView, `goldfish:${n - 1}`, `Goldfish 1A${n}`)}
                             sortKey={`goldfish.${n - 1}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
@@ -1743,7 +1757,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                         swimLevelColumnVisible(levelReportView, `exit-${i}`) && (
                           <SortableHeader
                             key={`exit${i}`}
-                            label={`Exit ${i + 1}`}
+                            label={chartLineLabel(levelReportView, `exit:${i}`, `Exit ${i + 1}`)}
                             sortKey={`exitSkills.${i}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
@@ -1755,7 +1769,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                         swimLevelColumnVisible(levelReportView, `minnow-${n - 1}`) && (
                           <SortableHeader
                             key={`m${n}`}
-                            label={`Minnow 1B${n}`}
+                            label={chartLineLabel(levelReportView, `minnow:${n - 1}`, `Minnow 1B${n}`)}
                             sortKey={`minnow.${n - 1}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
@@ -1770,7 +1784,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                         swimLevelColumnVisible(levelReportView, `tadpole-${n - 1}`) && (
                           <SortableHeader
                             key={`t${n}`}
-                            label={`Tadpole 1C${n}`}
+                            label={chartLineLabel(levelReportView, `tadpole:${n - 1}`, `Tadpole 1C${n}`)}
                             sortKey={`tadpole.${n - 1}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
