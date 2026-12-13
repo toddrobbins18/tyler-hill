@@ -2280,6 +2280,7 @@ export type Database = {
       }
       messages: {
         Row: {
+          audience_key: string | null
           child_id: string | null
           company_id: string | null
           content: string
@@ -2303,6 +2304,7 @@ export type Database = {
           thread_kind: string | null
         }
         Insert: {
+          audience_key?: string | null
           child_id?: string | null
           company_id?: string | null
           content: string
@@ -2326,6 +2328,7 @@ export type Database = {
           thread_kind?: string | null
         }
         Update: {
+          audience_key?: string | null
           child_id?: string | null
           company_id?: string | null
           content?: string

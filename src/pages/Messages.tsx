@@ -269,7 +269,7 @@ export default function Messages() {
         .from("messages")
         .select("*")
         .eq("sender_id", user.id)
-        .eq("thread_kind", "parent_division_leader")
+        .in("thread_kind", ["parent_division_leader", "parent_group_chat", "parent_bus_chat"])
         .is("parent_message_id", null)
         .order("created_at", { ascending: false }),
       supabase

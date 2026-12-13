@@ -104,3 +104,114 @@ export async function listStaffParentPortalInbox(
 }
 
 export const PARENT_DIVISION_LEADER_THREAD_KIND = "parent_division_leader";
+
+export type ParentAudienceKind = "group" | "bus";
+
+export type ParentAudienceChatRow = {
+  audience_label: string;
+  leader_user_id: string;
+  leader_name: string | null;
+  camper_names: string | null;
+  thread_root_id: string | null;
+  latest_preview: string | null;
+  latest_at: string | null;
+};
+
+export type GroupLeaderPermissionRow = {
+  user_id: string;
+  group_name: string;
+  can_access: boolean;
+};
+
+type LooseRpc = {
+  rpc: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+};
+
+function looseRpc(supabase: SupabaseClient) {
+  return (supabase as unknown as LooseRpc).rpc.bind(supabase);
+}
+
+export function isMissingPortalRpc(error: string | null): boolean {
+  if (!error) return false;
+  const text = error.toLowerCase();
+  return text.includes("could not find the function") || text.includes("schema cache");
+}
+
+export function parentChatPreview(text: string | null | undefined, fallback = "No messages yet"): string {
+  const value = (text ?? "").trim();
+  if (
+    !value ||
+    value.startsWith("Group chat for ") ||
+    value.startsWith("Bus chat for ") ||
+    value.startsWith("Parent portal thread for ")
+  ) {
+    return fallback;
+  }
+  return value;
+}
+
+export async function listParentAudienceChats(
+  supabase: SupabaseClient,
+  companyId: string,
+  kind: ParentAudienceKind,
+): Promise<{ rows: ParentAudienceChatRow[]; error: string | null }> {
+  const { data, error } = await looseRpc(supabase)("list_parent_portal_audience_chats", {
+    _company_id: companyId,
+    _kind: kind,
+  });
+  if (error) return { rows: [], error: error.message };
+  return { rows: (data ?? []) as ParentAudienceChatRow[], error: null };
+}
+
+export async function openParentAudienceChat(
+  supabase: SupabaseClient,
+  companyId: string,
+  kind: ParentAudienceKind,
+  label: string,
+): Promise<{ threadRootId: string | null; error: string | null }> {
+  const { data, error } = await looseRpc(supabase)("get_or_create_parent_audience_chat", {
+    _company_id: companyId,
+    _kind: kind,
+    _label: label,
+  });
+  if (error) return { threadRootId: null, error: error.message };
+  return { threadRootId: data as string, error: null };
+}
+
+export async function listDayCampGroupNames(
+  supabase: SupabaseClient,
+  companyId: string,
+): Promise<{ names: string[]; error: string | null }> {
+  const { data, error } = await looseRpc(supabase)("list_day_camp_group_names", {
+    _company_id: companyId,
+  });
+  if (error) return { names: [], error: error.message };
+  return { names: ((data ?? []) as { group_name: string }[]).map((row) => row.group_name), error: null };
+}
+
+export async function listGroupLeaderPermissions(
+  supabase: SupabaseClient,
+  companyId: string,
+): Promise<{ rows: GroupLeaderPermissionRow[]; error: string | null }> {
+  const { data, error } = await looseRpc(supabase)("list_group_leader_permissions", {
+    _company_id: companyId,
+  });
+  if (error) return { rows: [], error: error.message };
+  return { rows: (data ?? []) as GroupLeaderPermissionRow[], error: null };
+}
+
+export async function setGroupLeaderPermission(
+  supabase: SupabaseClient,
+  input: { userId: string; companyId: string; groupName: string; canAccess: boolean },
+): Promise<{ error: string | null }> {
+  const { error } = await looseRpc(supabase)("set_group_leader_permission", {
+    _user_id: input.userId,
+    _company_id: input.companyId,
+    _group_name: input.groupName,
+    _can_access: input.canAccess,
+  });
+  return { error: error?.message ?? null };
+}

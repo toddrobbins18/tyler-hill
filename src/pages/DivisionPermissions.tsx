@@ -11,6 +11,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { sortDivisionsAlternatingGender } from "@/lib/divisionUtils";
 import { getDivisionDropdownLabel } from "@/lib/divisionFilterUtils";
+import {
+  isMissingPortalRpc,
+  listDayCampGroupNames,
+  listGroupLeaderPermissions,
+  setGroupLeaderPermission,
+} from "@/lib/parentPortalMessaging";
 
 const DIVISION_SCOPED_ROLES = new Set(["division_leader", "viewer"]);
 
@@ -24,6 +30,8 @@ export default function DivisionPermissions() {
   const [divisions, setDivisions] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [permissions, setPermissions] = useState<Record<string, Record<string, boolean>>>({});
+  const [groupNames, setGroupNames] = useState<string[]>([]);
+  const [groupPermissions, setGroupPermissions] = useState<Record<string, Record<string, boolean>>>({});
   const [loading, setLoading] = useState(true);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const { toast } = useToast();
@@ -82,6 +90,34 @@ export default function DivisionPermissions() {
     setDivisions(sortDivisionsAlternatingGender(divisionsData || []));
     setUsers(usersWithRoles);
     setPermissions(permissionMap);
+
+    const [groupList, groupPermList] = await Promise.all([
+      listDayCampGroupNames(supabase, companyId),
+      listGroupLeaderPermissions(supabase, companyId),
+    ]);
+    if (
+      (groupList.error && !isMissingPortalRpc(groupList.error)) ||
+      (groupPermList.error && !isMissingPortalRpc(groupPermList.error))
+    ) {
+      toast({
+        title: "Error fetching group permissions",
+        description: groupList.error || groupPermList.error || undefined,
+        variant: "destructive",
+      });
+    }
+    const names = groupList.names;
+    const groupMap: Record<string, Record<string, boolean>> = {};
+    for (const row of groupPermList.rows) {
+      if (!row.can_access) continue;
+      const match = names.find(
+        (name) => name.trim().toLowerCase() === row.group_name.trim().toLowerCase(),
+      );
+      if (!match) continue;
+      groupMap[row.user_id] = groupMap[row.user_id] || {};
+      groupMap[row.user_id][match] = true;
+    }
+    setGroupNames(names);
+    setGroupPermissions(groupMap);
     setLoading(false);
   }, [currentCompany?.id, toast]);
 
@@ -209,6 +245,29 @@ export default function DivisionPermissions() {
     [busyUserId, currentCompany?.id, permissions, toast],
   );
 
+  const toggleGroupPermission = useCallback(
+    async (userId: string, groupName: string, currentValue: boolean) => {
+      if (!currentCompany?.id || busyUserId) return;
+      const nextValue = !currentValue;
+      const previous = groupPermissions[userId] || {};
+      setGroupPermissions((prev) => ({
+        ...prev,
+        [userId]: { ...prev[userId], [groupName]: nextValue },
+      }));
+      const { error } = await setGroupLeaderPermission(supabase, {
+        userId,
+        companyId: currentCompany.id,
+        groupName,
+        canAccess: nextValue,
+      });
+      if (error) {
+        setGroupPermissions((prev) => ({ ...prev, [userId]: previous }));
+        toast({ title: "Error updating group", description: error, variant: "destructive" });
+      }
+    },
+    [busyUserId, currentCompany?.id, groupPermissions, toast],
+  );
+
   const scopedUsers = useMemo(
     () => users.filter((user) => DIVISION_SCOPED_ROLES.has(user.role)),
     [users],
@@ -325,6 +384,39 @@ export default function DivisionPermissions() {
                       );
                     })}
                   </div>
+                  {groupNames.length > 0 && user.role === "division_leader" ? (
+                    <div className="mt-6 space-y-3">
+                      <div>
+                        <p className="text-sm font-medium">Camp groups</p>
+                        <p className="text-xs text-muted-foreground">
+                          Families can message this leader for a camper in a checked group. A division with the same name counts as well.
+                        </p>
+                      </div>
+                      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                        {groupNames.map((groupName) => {
+                          const hasAccess = groupPermissions[user.id]?.[groupName] ?? false;
+                          return (
+                            <div
+                              key={groupName}
+                              className="flex items-center justify-between p-3 rounded-lg border bg-card"
+                            >
+                              <Label htmlFor={`${user.id}-group-${groupName}`} className="cursor-pointer text-sm">
+                                {groupName}
+                              </Label>
+                              <Switch
+                                id={`${user.id}-group-${groupName}`}
+                                checked={hasAccess}
+                                disabled={isBusy}
+                                onCheckedChange={() =>
+                                  void toggleGroupPermission(user.id, groupName, hasAccess)
+                                }
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
             );

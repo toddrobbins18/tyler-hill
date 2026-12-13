@@ -23,7 +23,11 @@ import { resolveThreadRecipientId } from "@/lib/messageThreadRecipient";
 
 function isParentPortalThreadStarter(row: ThreadMessage): boolean {
   const text = String(row.content ?? "").trim();
-  return text.startsWith("Parent portal thread for");
+  return (
+    text.startsWith("Parent portal thread for") ||
+    text.startsWith("Group chat for ") ||
+    text.startsWith("Bus chat for ")
+  );
 }
 
 interface ThreadMessage {
@@ -48,6 +52,7 @@ interface ThreadMessage {
   child_id?: string | null;
   family_id?: string | null;
   thread_kind?: string | null;
+  audience_key?: string | null;
 }
 
 interface InlineThreadProps {
@@ -225,6 +230,7 @@ export default function InlineThread({
         childId: message.child_id ?? null,
         familyId: message.family_id ?? null,
         threadKind: message.thread_kind ?? null,
+        audienceKey: message.audience_key ?? null,
       });
 
       if (error) {
@@ -269,6 +275,7 @@ export default function InlineThread({
           ...(message.child_id ? { child_id: message.child_id } : {}),
           ...(message.family_id ? { family_id: message.family_id } : {}),
           ...(message.thread_kind ? { thread_kind: message.thread_kind } : {}),
+          ...(message.audience_key ? { audience_key: message.audience_key } : {}),
         });
 
       if (error) throw error;

@@ -234,6 +234,7 @@ export async function sendDirectMessageMedia(
     childId?: string | null;
     familyId?: string | null;
     threadKind?: string | null;
+    audienceKey?: string | null;
   },
 ): Promise<{ error: string | null }> {
   const validation = validateMessageMediaFile(options.file);
@@ -269,6 +270,7 @@ export async function sendDirectMessageMedia(
     ...(options.childId ? { child_id: options.childId } : {}),
     ...(options.familyId ? { family_id: options.familyId } : {}),
     ...(options.threadKind ? { thread_kind: options.threadKind } : {}),
+    ...(options.audienceKey ? { audience_key: options.audienceKey } : {}),
   });
 
   if (error) {
