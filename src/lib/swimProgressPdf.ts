@@ -14,65 +14,39 @@ export type SwimChartCheckbox = {
   y: number;
 };
 
-type ChartColumnLayout = {
-  x: number;
-  yStart: number;
-  rowStep: number;
-  skillIds: string[];
-};
+/** Shell-icon centers on `public/swim-charts/red-cross-1.jpg` (793×1024). One column of skills. */
+const RED_CROSS_1_SHELL_CENTERS: { skillId: string; cx: number; cy: number }[] = [
+  { skillId: "1A1", cx: 326, cy: 291 },
+  { skillId: "1A2", cx: 326, cy: 322 },
+  { skillId: "1A3", cx: 327, cy: 353 },
+  { skillId: "1A4", cx: 327, cy: 384 },
+  { skillId: "1B1", cx: 325, cy: 431 },
+  { skillId: "1B2", cx: 326, cy: 459 },
+  { skillId: "1B3", cx: 324, cy: 489 },
+  { skillId: "1B4", cx: 326, cy: 518 },
+  { skillId: "1B5", cx: 325, cy: 546 },
+  { skillId: "1B6", cx: 325, cy: 572 },
+  { skillId: "1C1", cx: 325, cy: 625 },
+  { skillId: "1C2", cx: 324, cy: 652 },
+  { skillId: "1C3", cx: 324, cy: 679 },
+  { skillId: "1C4", cx: 325, cy: 706 },
+  { skillId: "EXIT1", cx: 45, cy: 797 },
+  { skillId: "EXIT2", cx: 45, cy: 853 },
+];
 
-/** Calibrated against `public/swim-charts/red-cross-1.jpg` (793×1024). */
 export const RED_CROSS_1_CHART = {
   width: 793,
   height: 1024,
   assetFile: "red-cross-1.jpg",
-  columns: [
-    {
-      x: 0.060,
-      yStart: 0.193,
-      rowStep: 0.030,
-      skillIds: ["1A1", "1A2", "1A3", "1A4"],
-    },
-    {
-      x: 0.402,
-      yStart: 0.193,
-      rowStep: 0.030,
-      skillIds: ["1B1", "1B2", "1B3", "1B4", "1B5", "1B6"],
-    },
-    {
-      x: 0.734,
-      yStart: 0.193,
-      rowStep: 0.030,
-      skillIds: ["1C1", "1C2", "1C3", "1C4"],
-    },
-  ] satisfies ChartColumnLayout[],
-  /** Full-width exit skill shell icons at bottom of chart. */
-  exitSkills: [
-    { skillId: "EXIT1", x: 0.060, y: 0.786 },
-    { skillId: "EXIT2", x: 0.060, y: 0.854 },
-  ],
 } as const;
 
 function buildRedCross1Checkboxes(): SwimChartCheckbox[] {
-  const { width, height, columns, exitSkills } = RED_CROSS_1_CHART;
-  const boxes: SwimChartCheckbox[] = [];
-  for (const col of columns) {
-    col.skillIds.forEach((skillId, index) => {
-      boxes.push({
-        skillId,
-        x: Math.round(col.x * width),
-        y: Math.round((col.yStart + index * col.rowStep) * height),
-      });
-    });
-  }
-  for (const exit of exitSkills) {
-    boxes.push({
-      skillId: exit.skillId,
-      x: Math.round(exit.x * width),
-      y: Math.round(exit.y * height),
-    });
-  }
-  return boxes;
+  const size = 16;
+  return RED_CROSS_1_SHELL_CENTERS.map(({ skillId, cx, cy }) => ({
+    skillId,
+    x: Math.round(cx - size / 2),
+    y: Math.round(cy - size / 2),
+  }));
 }
 
 export const RED_CROSS_1_CHECKBOXES = buildRedCross1Checkboxes();

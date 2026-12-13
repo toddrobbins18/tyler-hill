@@ -392,6 +392,8 @@ function chartLineLabel(
   return skills.find((skill) => skill.nestKey === nestKey)?.label ?? fallback;
 }
 
+const skillCellClass = "w-[6.5rem] max-w-[6.5rem] px-1 py-2";
+
 function SkillToggle({ value, onChange }: { value: SkillStatus; onChange: (v: SkillStatus) => void }) {
   const options: SkillStatus[] = ["—", "A", "W"];
   return (
@@ -1732,7 +1734,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
               ) : null}
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
-              <Table>
+              <Table className="w-max">
                 <TableHeader>
                   <TableRow>
                     <SortableHeader label="Child's Name" sortKey="name" currentSort={levelSort} onSort={requestLevelSort} />
@@ -1746,24 +1748,13 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                             sortKey={`goldfish.${n - 1}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
+                            narrow
                           />
                         ),
                     )}
                     {swimLevelColumnVisible(levelReportView, "goldfishLevel") ? (
                       <SortableHeader label="Goldfish Level" sortKey="goldfishLevel" currentSort={levelSort} onSort={requestLevelSort} />
                     ) : null}
-                    {[0, 1].map(
-                      (i) =>
-                        swimLevelColumnVisible(levelReportView, `exit-${i}`) && (
-                          <SortableHeader
-                            key={`exit${i}`}
-                            label={chartLineLabel(levelReportView, `exit:${i}`, `Exit ${i + 1}`)}
-                            sortKey={`exitSkills.${i}`}
-                            currentSort={levelSort}
-                            onSort={requestLevelSort}
-                          />
-                        ),
-                    )}
                     {[1, 2, 3, 4, 5, 6].map(
                       (n) =>
                         swimLevelColumnVisible(levelReportView, `minnow-${n - 1}`) && (
@@ -1773,6 +1764,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                             sortKey={`minnow.${n - 1}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
+                            narrow
                           />
                         ),
                     )}
@@ -1788,12 +1780,26 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                             sortKey={`tadpole.${n - 1}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
+                            narrow
                           />
                         ),
                     )}
                     {swimLevelColumnVisible(levelReportView, "tadpoleLevel") ? (
                       <SortableHeader label="Tadpole Level" sortKey="tadpoleLevel" currentSort={levelSort} onSort={requestLevelSort} />
                     ) : null}
+                    {[0, 1].map(
+                      (i) =>
+                        swimLevelColumnVisible(levelReportView, `exit-${i}`) && (
+                          <SortableHeader
+                            key={`exit${i}`}
+                            label={chartLineLabel(levelReportView, `exit:${i}`, `Exit ${i + 1}`)}
+                            sortKey={`exitSkills.${i}`}
+                            currentSort={levelSort}
+                            onSort={requestLevelSort}
+                            narrow
+                          />
+                        ),
+                    )}
                     {(SWIM_RC_VIEW_SKILL_BANDS[levelReportView] ?? []).flatMap((band) =>
                       Array.from({ length: RC_PROGRESS_SKILL_LENGTHS[band.field] }, (_, i) =>
                         swimLevelColumnVisible(levelReportView, `${band.field}-${i}`) ? (
@@ -1803,6 +1809,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                             sortKey={`${band.field}.${i}`}
                             currentSort={levelSort}
                             onSort={requestLevelSort}
+                            narrow
                           />
                         ) : null,
                       ),
@@ -1842,7 +1849,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                       {r.goldfish.map(
                         (s, i) =>
                           swimLevelColumnVisible(levelReportView, `goldfish-${i}`) && (
-                            <TableCell key={`g${i}`}>
+                            <TableCell key={`g${i}`} className={skillCellClass}>
                               <SkillToggle value={s} onChange={(v) => updateSkill(r.id, "goldfish", i, v)} />
                             </TableCell>
                           ),
@@ -1852,18 +1859,10 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                           <LevelSelect value={r.goldfishLevel} onChange={(v) => updateLevel(r.id, { goldfishLevel: v })} />
                         </TableCell>
                       ) : null}
-                      {r.exitSkills.map(
-                        (s, i) =>
-                          swimLevelColumnVisible(levelReportView, `exit-${i}`) && (
-                            <TableCell key={`exit${i}`}>
-                              <SkillToggle value={s} onChange={(v) => updateSkill(r.id, "exit", i, v)} />
-                            </TableCell>
-                          ),
-                      )}
                       {r.minnow.map(
                         (s, i) =>
                           swimLevelColumnVisible(levelReportView, `minnow-${i}`) && (
-                            <TableCell key={`m${i}`}>
+                            <TableCell key={`m${i}`} className={skillCellClass}>
                               <SkillToggle value={s} onChange={(v) => updateSkill(r.id, "minnow", i, v)} />
                             </TableCell>
                           ),
@@ -1876,7 +1875,7 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                       {r.tadpole.map(
                         (s, i) =>
                           swimLevelColumnVisible(levelReportView, `tadpole-${i}`) && (
-                            <TableCell key={`t${i}`}>
+                            <TableCell key={`t${i}`} className={skillCellClass}>
                               <SkillToggle value={s} onChange={(v) => updateSkill(r.id, "tadpole", i, v)} />
                             </TableCell>
                           ),
@@ -1886,10 +1885,18 @@ export default function SwimProgram({ defaultTab = "bracelets" }: SwimProgramPro
                           <LevelSelect value={r.tadpoleLevel} onChange={(v) => updateLevel(r.id, { tadpoleLevel: v })} />
                         </TableCell>
                       ) : null}
+                      {r.exitSkills.map(
+                        (s, i) =>
+                          swimLevelColumnVisible(levelReportView, `exit-${i}`) && (
+                            <TableCell key={`exit${i}`} className={skillCellClass}>
+                              <SkillToggle value={s} onChange={(v) => updateSkill(r.id, "exit", i, v)} />
+                            </TableCell>
+                          ),
+                      )}
                       {(SWIM_RC_VIEW_SKILL_BANDS[levelReportView] ?? []).flatMap((band) =>
                         r[band.field].map((s, i) =>
                           swimLevelColumnVisible(levelReportView, `${band.field}-${i}`) ? (
-                            <TableCell key={`${r.id}-${band.field}-${i}`}>
+                            <TableCell key={`${r.id}-${band.field}-${i}`} className={skillCellClass}>
                               <SkillToggle value={s} onChange={(v) => updateSkill(r.id, band.field, i, v)} />
                             </TableCell>
                           ) : null,
