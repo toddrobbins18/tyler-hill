@@ -559,10 +559,13 @@ async function fetchEnrolledSessionAttendees(
   );
 
   const enrolledByPerson = new Map<string, any>();
+  /** Person IDs returned by status=2 attendees API — authoritative even if SessionProgramStatus is empty or stale. */
+  const status2PersonIds = new Set<string>();
 
   for (const attendee of status2Rows) {
     if (!attendee?.PersonID) continue;
     const pid = String(attendee.PersonID);
+    status2PersonIds.add(pid);
     enrolledByPerson.set(pid, mergeSessionAttendee(enrolledByPerson.get(pid), attendee));
   }
 
@@ -582,6 +585,7 @@ async function fetchEnrolledSessionAttendees(
 
   const droppedProgramIds: string[] = [];
   for (const [pid, attendee] of enrolledByPerson) {
+    if (status2PersonIds.has(pid)) continue;
     const programs = attendee?.SessionProgramStatus;
     if (!Array.isArray(programs) || programs.length === 0) continue;
     const stillEnrolled = programs.some((s: any) => Number(s?.StatusID) === 2);

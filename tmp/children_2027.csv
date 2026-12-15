@@ -1,0 +1,2 @@
+Target: project Tyler hill (qjbkvnzeejbqxbcbskdu) · production
+{"target":{"kind":"linked","project_ref":"qjbkvnzeejbqxbcbskdu","project_name":"Tyler hill","environment":"production"},"_tag":"Error","error":{"code":"DbQueryReadOnlyStatementError","message":"--read-only only allows SELECT, WITH, VALUES, TABLE, SHOW, EXPLAIN statements (found: COPY)","suggestion":"Drop --read-only to run this statement; a hosted database then asks you to confirm the write."}}
