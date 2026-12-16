@@ -3,8 +3,10 @@ import { CAMP_LOCATION } from "@/lib/transportStopTimes";
 import { applySeasonRosterToRoutes, pruneRouteStopsWithNoRiders } from "@/lib/transportWeekView";
 import {
   coreIndexFromDisplayStops,
+  countCamperPassengers,
   isCounselorPickupStop,
   parseBusCounselorPickup,
+  routeSummaryStopFields,
   routeStopsForTiming,
   withCounselorPickupStops,
   withUntimedCounselorDisplay,
@@ -133,5 +135,23 @@ describe("transportCounselorPickup", () => {
     );
     expect(rostered[0]?.stops.some(isCounselorPickupStop)).toBe(true);
     expect(rostered[0]?.stops.some((s) => s.camperNames?.includes("Kid One"))).toBe(true);
+  });
+
+  it("counts a staff passenger on the summary but not as a camper", () => {
+    const staff = {
+      name: "Rebecca Reichenback",
+      address: "10 Shore Rd",
+      lat: 40.88,
+      lng: -73.65,
+      pickupTime: "7:20 AM",
+      passengers: 1,
+      camperNames: ["Rebecca Reichenback"],
+      stopRole: "guest" as const,
+    };
+    expect(countCamperPassengers([staff, kid])).toBe(1);
+    expect(routeSummaryStopFields(staff)).toEqual({
+      stopName: "Rebecca Reichenback (staff)",
+      passengers: 1,
+    });
   });
 });

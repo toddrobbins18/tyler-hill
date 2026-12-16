@@ -9,6 +9,22 @@ import {
 } from "@/lib/transportStopTimes";
 
 describe("routeStopListLines", () => {
+  it("labels a staff passenger instead of a camper", () => {
+    const lines = routeStopListLines(
+      {
+        name: "Rebecca Reichenback",
+        address: "10 Shore Rd, Port Washington, NY",
+        camperNames: ["Rebecca Reichenback"],
+        passengers: 1,
+        stopRole: "guest",
+      },
+      { isCamp: false },
+    );
+    expect(lines.title).toBe("Rebecca Reichenback");
+    expect(lines.subtitle).toContain("staff passenger");
+    expect(lines.camperNames).toEqual([]);
+  });
+
   it("shows camper names with street address", () => {
     const lines = routeStopListLines(
       {

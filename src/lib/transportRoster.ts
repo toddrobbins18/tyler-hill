@@ -40,7 +40,7 @@ import {
   consolidateRouteStopsByAddress,
   riderNamesFromStop,
 } from "@/lib/transportRouteStops";
-import type { BusCounselorPickup } from "@/lib/transportCounselorPickup";
+import { isCounselorPickupStop, isStaffPassengerStop, type BusCounselorPickup } from "@/lib/transportCounselorPickup";
 
 export type TransportEnrolledCamper = {
   id: string;
@@ -71,7 +71,7 @@ export type TransportRouteStop = {
   pickupTime: string;
   passengers: number;
   camperNames?: string[];
-  /** Crew pickup, or a typed non-camper stop such as a counselor address. */
+  /** Counselor pickup, or a staff passenger riding the bus (guest). */
   stopRole?: "counselor" | "guest";
 };
 
@@ -933,6 +933,7 @@ export function camperNamesOnBoard(coreStops: Record<number, TransportRouteStop[
   const names = new Set<string>();
   for (const stops of Object.values(coreStops)) {
     for (const stop of stops ?? []) {
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) continue;
       for (const n of stop.camperNames?.length ? stop.camperNames : [stop.name]) {
         if (n.trim()) names.add(normName(n));
       }

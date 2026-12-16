@@ -11,7 +11,13 @@ import {
 } from "@/lib/transportRouteGeometry";
 import { isValidRouteCoordinate } from "@/lib/transportStopTimes";
 import { stopRiderNames } from "@/lib/transportWeekView";
-import { BUS_COUNSELOR_STOP_LABEL, isCounselorPickupStop } from "@/lib/transportCounselorPickup";
+import {
+  BUS_COUNSELOR_STOP_LABEL,
+  STAFF_PASSENGER_COLOR,
+  STAFF_PASSENGER_STOP_LABEL,
+  isCounselorPickupStop,
+  isStaffPassengerStop,
+} from "@/lib/transportCounselorPickup";
 import { campersInsideLasso } from "@/lib/transportMapLasso";
 
 interface RouteStop {
@@ -438,7 +444,9 @@ export function TransportRouteMap({
         if (!isValidRouteCoordinate(stop.lat, stop.lng)) return;
         const isCamp = isCampStop(stop, campAddress);
         const isCounselor = isCounselorPickupStop(stop);
-        const stopLabel = isCamp ? "C" : isCounselor ? BUS_COUNSELOR_STOP_LABEL : String(++routeStopNum);
+        const isStaff = isStaffPassengerStop(stop);
+        if (!isCamp && !isCounselor && !isStaff) routeStopNum += 1;
+        const stopLabel = isCamp ? "C" : isCounselor ? BUS_COUNSELOR_STOP_LABEL : isStaff ? STAFF_PASSENGER_STOP_LABEL : String(routeStopNum);
         const otherRoutes = availableRoutes.filter(r => r.id !== route.id);
         const moveOptions = !isCamp && !isCounselor && onMoveStop && otherRoutes.length > 0
           ? `<div style="margin-top:8px;border-top:1px solid #e5e7eb;padding-top:8px;">
@@ -450,11 +458,13 @@ export function TransportRouteMap({
             </div>` : "";
         const removeBtn = !isCamp && !isCounselor && onRemoveStop
           ? `<button onclick="window.__transportMapRemoveStop(${route.id},${stopIndex})" style="display:block;width:100%;margin-top:6px;padding:5px 8px;border:1px solid #fca5a5;border-radius:6px;background:#fef2f2;font-size:11px;cursor:pointer;color:#dc2626;font-weight:500;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='#fef2f2'">✕ Unpin from route</button>` : "";
-        const emptyStop = !isCounselor && isEmptyRouteStop(stop);
-        const pendingAtStop = unplottedByAddress.get(normAddr(stop.address)) ?? [];
+        const emptyStop = !isCounselor && !isStaff && isEmptyRouteStop(stop);
+        const pendingAtStop = isStaff ? [] : (unplottedByAddress.get(normAddr(stop.address)) ?? []);
         const names = stopRiderNames(stop);
         const title = isCounselor
           ? (stop.name || "Bus counselor")
+          : isStaff
+          ? (stop.name || "Staff passenger")
           : emptyStop
           ? (pendingAtStop.length > 0
             ? `Open stop · ${pendingAtStop.length} unassigned`
@@ -471,9 +481,10 @@ export function TransportRouteMap({
               ${pendingAtStop.map((c) => `<p style="margin:0;font-size:12px;font-weight:600;">${c.name}</p>`).join("")}
             </div>`
           : "";
-        const heading = isCamp ? "Camp" : isCounselor ? "Bus counselor" : `Stop #${stopLabel}`;
+        const heading = isCamp ? "Camp" : isCounselor ? "Bus counselor" : isStaff ? "Staff passenger" : `Stop #${stopLabel}`;
+        const markerColor = isCounselor ? "#0f766e" : isStaff ? STAFF_PASSENGER_COLOR : route.color;
         const marker = L.marker([stop.lat, stop.lng], {
-          icon: createStopIcon(isCounselor ? "#0f766e" : route.color, stopLabel, 1, emptyStop),
+          icon: createStopIcon(markerColor, stopLabel, 1, emptyStop),
         })
           .bindPopup(`
             <div style="min-width:240px;max-width:300px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#1f2937;line-height:1.45;">
@@ -485,7 +496,7 @@ export function TransportRouteMap({
               <div style="display:grid;gap:6px;margin-bottom:10px;">
                 <p style="margin:0;display:flex;gap:6px;align-items:flex-start;"><span style="opacity:0.7;">📍</span><span>${stop.address}</span></p>
                 <p style="margin:0;display:flex;gap:6px;align-items:center;"><span style="opacity:0.7;">🕐</span><span>${stop.pickupTime || "—"}</span></p>
-                <p style="margin:0;display:flex;gap:6px;align-items:center;"><span style="opacity:0.7;">👥</span><span>${isCounselor ? "Crew — not a camper" : emptyStop ? "0 kids (open stop)" : `${names.length} ${names.length === 1 ? "kid" : "kids"}`}</span></p>
+                <p style="margin:0;display:flex;gap:6px;align-items:center;"><span style="opacity:0.7;">👥</span><span>${isCounselor ? "Crew — not a camper" : isStaff ? "Staff passenger — not a camper" : emptyStop ? "0 kids (open stop)" : `${names.length} ${names.length === 1 ? "kid" : "kids"}`}</span></p>
               </div>
               ${pendingList}
               <p style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:#f9fafb;font-size:11px;font-weight:600;color:${route.color};">🚌 ${route.name} · ${route.bus}</p>

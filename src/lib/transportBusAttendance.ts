@@ -230,6 +230,7 @@ export type DigitalBusAttendanceRoute = {
     name: string;
     pickupTime?: string;
     camperNames?: string[];
+    stopRole?: string | null;
   }[];
 };
 
@@ -271,7 +272,8 @@ export function buildDigitalBusAttendanceCsvRows(
     const busSubmitted = isRouteBusSubmitted(route.id, busSubmissions) ? "Yes" : "No";
     for (const stop of route.stops) {
       if (stop.address === campAddress) continue;
-      const names = stop.camperNames?.length ? stop.camperNames : [stop.name];
+      const names = stopRiderNames(stop);
+      if (names.length === 0) continue;
       for (const name of names) {
         const label = attendanceStatusLabel(attendanceRecordKey(route.id, name), attendance);
         rows.push([

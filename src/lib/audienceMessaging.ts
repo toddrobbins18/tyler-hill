@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DAY_CAMP_ENROLLMENT_WEEKS, resolveEnrolledWeeks } from "@/lib/enrolledWeeks";
+import { isCounselorPickupStop, isStaffPassengerStop } from "@/lib/transportCounselorPickup";
 
 export type AudienceKind = "group" | "bus";
 export type AudienceRosterKind = "group" | "division";
@@ -95,7 +96,7 @@ export function audienceWeekChoices(): number[] {
   return Array.from({ length: DAY_CAMP_ENROLLMENT_WEEKS }, (_, index) => index + 1);
 }
 
-type BoardStop = { name?: string; camperNames?: string[] };
+type BoardStop = { name?: string; camperNames?: string[]; stopRole?: string | null };
 type BoardMeta = { id?: number; name?: string; bus?: string };
 
 export function busRostersFromBoard(data: unknown): BusRoster[] {
@@ -111,6 +112,7 @@ export function busRostersFromBoard(data: unknown): BusRoster[] {
     const route = meta.get(id);
     const names = new Set<string>();
     for (const stop of stops ?? []) {
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) continue;
       const listed = stop.camperNames?.length ? stop.camperNames : stop.name ? [stop.name] : [];
       for (const name of listed) {
         const trimmed = name.trim();

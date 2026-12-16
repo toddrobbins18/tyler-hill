@@ -16,6 +16,7 @@ import {
   PARENT_TRANSPORT_STOP_LABEL,
 } from "./transportParentTransport";
 import { normPaperCamperName } from "./paperAttendance";
+import { isCounselorPickupStop, isStaffPassengerStop } from "./transportCounselorPickup";
 
 export { PARENT_TRANSPORT_CHANGE_SHEET_BUS };
 
@@ -45,6 +46,7 @@ export type TransportChangeSheetRow = {
 const normName = (name: string) => name.trim().toLowerCase();
 
 function camperNamesAtStop(stop: TransportRouteStop): string[] {
+  if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return [];
   return stop.camperNames?.length ? stop.camperNames : [stop.name];
 }
 

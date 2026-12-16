@@ -130,7 +130,10 @@ import {
 } from "@/lib/transportRoster";
 import {
   coreIndexFromDisplayStops,
+  countCamperPassengers,
   isCounselorPickupStop,
+  isStaffPassengerStop,
+  routeSummaryStopFields,
   isValidBusCounselorPickup,
   parseBusCounselorPickup,
   routeStopsForTiming,
@@ -348,6 +351,7 @@ function restoreStopCampersToUnplotted(
   existing: UnplottedCamper[],
   roster: GroupRosterCamper[],
 ): UnplottedCamper[] {
+  if (isStaffPassengerStop(stop) || isCounselorPickupStop(stop)) return [];
   const names = (stop.camperNames?.length ? stop.camperNames : [stop.name]).filter(Boolean);
   const existingKeys = new Set(
     existing.map((c) => `${c.name.trim().toLowerCase()}|${normalizeAddress(c.address)}`),
@@ -1746,6 +1750,7 @@ export default function Transport() {
     const stopLabels = directionStops.map((s) => {
       if (s.address === campLocation.address) return "Camp";
       if (isCounselorPickupStop(s)) return s.name || "Bus counselor";
+      if (isStaffPassengerStop(s)) return s.name || "Staff passenger";
       return s.camperNames?.join(", ") || s.name;
     });
     const mapStops = directionStops.map((s) => ({
@@ -1982,7 +1987,7 @@ export default function Transport() {
         tod,
         includeCounselorInRouteTime,
       );
-      const campers = core.reduce((sum, s) => sum + s.passengers, 0);
+      const campers = countCamperPassengers(core);
       return {
         ...meta,
         stops,
@@ -2070,9 +2075,7 @@ export default function Transport() {
         enrollmentWeek: activeRouteEnrollmentWeek,
         enrollmentLookup: camperEnrollmentLookup,
       });
-      const busStopCampers = route.stops
-        .filter((s) => s.address !== campLocation.address)
-        .reduce((sum, s) => sum + (s.passengers || 0), 0);
+      const busStopCampers = countCamperPassengers(route.stops, campLocation.address);
       return { ...route, campers: busStopCampers + pt };
     });
   }, [
@@ -2236,7 +2239,7 @@ export default function Transport() {
       [routeId]: [...(prev[routeId] || []), stop],
     }));
     markRoutesConfigured("manual");
-    toast({ title: "Stop added", description: `${name} is on this bus for times and directions.` });
+    toast({ title: "Staff passenger added", description: `${name} is on this bus as a passenger, not a camper.` });
     setNonCamperStop({ open: false, routeId: null, name: "", address: "", saving: false });
   }, [geocodeAddress, geocodeFailureMessage, markRoutesConfigured, nonCamperStop.address, nonCamperStop.name, nonCamperStop.routeId, toast, useNsMappoint]);
 
@@ -4486,7 +4489,8 @@ export default function Transport() {
         rows.push(["Route", "Bus", "Stop #", "Stop Name", "Address", "Time", "Passengers"]);
         routes.forEach(r => {
           r.stops.forEach((s, i) => {
-            rows.push([r.name, r.bus, i + 1, s.name, s.address, s.pickupTime, s.passengers]);
+            const summary = routeSummaryStopFields(s);
+            rows.push([r.name, r.bus, i + 1, summary.stopName, s.address, s.pickupTime, summary.passengers]);
           });
         });
         break;
@@ -5374,7 +5378,7 @@ export default function Transport() {
                                   });
                                 }}
                                 className="text-muted-foreground hover:text-primary p-1 rounded transition-colors"
-                                title="Add a stop that is not a camper"
+                                title="Add a staff passenger"
                               >
                                 <Plus className="h-3 w-3" />
                               </button>
@@ -5477,6 +5481,7 @@ export default function Transport() {
                           {r.stops.map((stop, i) => {
                             const isCamp = stop.address === campLocation.address;
                             const isCounselor = isCounselorPickupStop(stop);
+                            const isStaff = isStaffPassengerStop(stop);
                             const isFixedStop = isCamp || isCounselor;
                             const stopLines = routeStopListLines(stop, {
                               isCamp,
@@ -5517,13 +5522,13 @@ export default function Transport() {
                                 className={`flex items-start justify-between gap-2 text-[10px] rounded px-1 py-0.5 transition-all ${
                                   !isFixedStop ? "cursor-grab active:cursor-grabbing hover:bg-muted/40" : ""
                                 } ${isDragging ? "opacity-40" : ""} ${stopPinned ? "bg-primary/5 ring-1 ring-primary/20" : ""} ${
-                                  isCounselor ? "bg-teal-500/5" : ""
+                                  isCounselor ? "bg-teal-500/5" : isStaff ? "bg-violet-500/5" : ""
                                 }`}
                               >
                                 <div className="flex items-start gap-1.5 min-w-0 flex-1">
                                   <span
                                     className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-0.5 text-[9px] font-bold leading-none text-white mt-0.5"
-                                    style={{ backgroundColor: isCamp ? "#16a34a" : isCounselor ? "#0f766e" : r.color }}
+                                    style={{ backgroundColor: isCamp ? "#16a34a" : isCounselor ? "#0f766e" : isStaff ? "#7c3aed" : r.color }}
                                   >
                                     {getRouteStopLabel(r.stops, i)}
                                   </span>
@@ -6628,9 +6633,9 @@ export default function Transport() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add non-camper stop</DialogTitle>
+            <DialogTitle>Add staff passenger</DialogTitle>
             <DialogDescription>
-              Type a name and address, such as a counselor who is not in the camper roster. The stop is used for the drive time and turn-by-turn directions.
+              A staff member riding this bus. They show on the route and the bus route summary as a passenger, not as a camper. You can add more than one. The bus counselor stays on the route edit form.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -6640,7 +6645,7 @@ export default function Transport() {
                 id="non-camper-name"
                 value={nonCamperStop.name}
                 onChange={(e) => setNonCamperStop((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="Counselor name"
+                placeholder="Staff name"
               />
             </div>
             <div className="space-y-1">
@@ -6905,6 +6910,8 @@ export default function Transport() {
                   <div className="space-y-2">
                     {selectedRoute.stops.map((stop, i) => {
                       const isCamp = stop.address === campLocation.address;
+                      const isCounselor = isCounselorPickupStop(stop);
+                      const isStaff = isStaffPassengerStop(stop);
                       const stopLines = routeStopListLines(stop, { isCamp });
                       if (!showBlankOpenStops && !isCamp && isBlankOpenRouteStop(stopLines)) {
                         return null;
@@ -6916,7 +6923,7 @@ export default function Transport() {
                           <div className="flex flex-col items-center gap-1 pt-0.5">
                             <span
                               className="flex h-5 min-w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                              style={{ backgroundColor: isCamp ? "#16a34a" : selectedRoute.color }}
+                              style={{ backgroundColor: isCamp ? "#16a34a" : isCounselor ? "#0f766e" : isStaff ? "#7c3aed" : selectedRoute.color }}
                             >
                               {getRouteStopLabel(selectedRoute.stops, i)}
                             </span>
@@ -6934,6 +6941,9 @@ export default function Transport() {
                             </div>
                             {!isCamp && stopLines.camperNames.length > 0 ? (
                               <p className="text-[10px] text-muted-foreground mt-1">{stop.address}</p>
+                            ) : null}
+                            {!isCamp && stopLines.camperNames.length === 0 && stopLines.subtitle && !stopLines.isOpenStop ? (
+                              <p className="text-[10px] text-muted-foreground mt-1">{stopLines.subtitle}</p>
                             ) : null}
                             {!isCamp && stopLines.isOpenStop && stopLines.subtitle ? (
                               <p className="text-[10px] text-amber-700 dark:text-amber-400 italic mt-1">{stopLines.subtitle}</p>
