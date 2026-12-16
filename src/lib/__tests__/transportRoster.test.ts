@@ -8,6 +8,7 @@ import {
   fixBoardAddressesFromEnrollment,
   mergeAddressHintsPreferringBundledMappoint,
   prepareBoardForPersist,
+  pruneCoreStopsToSeasonRoster,
   pruneEmptyPassengerStops,
   repinTransportBoardCoordinates,
 } from "@/lib/transportRoster";
@@ -93,6 +94,31 @@ describe("transport board geocoding helpers", () => {
     expect(applied.updatedCount).toBe(1);
     expect(applied.unplotted[0]?.lat).toBe(40.88);
     expect(applied.unplotted[0]?.lng).toBe(-73.64);
+  });
+});
+
+describe("pruneCoreStopsToSeasonRoster", () => {
+  it("keeps a staff passenger name when they are not an enrolled camper", () => {
+    const pruned = pruneCoreStopsToSeasonRoster(
+      {
+        5: [
+          {
+            name: "Rebecca Reichenback",
+            address: "10 Shore Rd, Port Washington, NY",
+            lat: 40.84,
+            lng: -73.7,
+            pickupTime: "7:10 AM",
+            passengers: 1,
+            camperNames: ["Rebecca Reichenback"],
+            stopRole: "guest",
+          },
+        ],
+      },
+      new Set(["alex rubel"]),
+    );
+    expect(pruned[5]?.[0]?.name).toBe("Rebecca Reichenback");
+    expect(pruned[5]?.[0]?.camperNames).toEqual(["Rebecca Reichenback"]);
+    expect(pruned[5]?.[0]?.passengers).toBe(1);
   });
 });
 

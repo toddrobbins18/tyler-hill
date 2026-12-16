@@ -10,7 +10,7 @@ import type { TransportRouteStop } from "@/lib/transportRoster";
 import { riderNamesFromStop } from "@/lib/transportRouteStops";
 import { stopRiderNames, type RouteLike } from "@/lib/transportWeekView";
 import { CAMP_LOCATION } from "@/lib/transportStopTimes";
-import { isCounselorPickupStop } from "@/lib/transportCounselorPickup";
+import { countCamperPassengers, isCounselorPickupStop, isStaffPassengerStop } from "@/lib/transportCounselorPickup";
 
 export type ParentTransportWeekday = "mon" | "tue" | "wed" | "thu" | "fri";
 
@@ -158,6 +158,7 @@ export function stripParentTransportFromCoreStops(
   const out: Record<number, TransportRouteStop[]> = {};
   for (const [routeId, stops] of Object.entries(coreStops)) {
     out[Number(routeId)] = (stops ?? []).map((stop) => {
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return stop;
       const riders = riderNamesFromStop(stop).filter((name) => !ptNames.has(normName(name)));
       return stopAfterRiderList(stop, riders);
     });
@@ -176,7 +177,7 @@ export function applyParentTransportExclusionToRoutes<T extends RouteLike>(
 
   return routes.map((route) => {
     const stops = route.stops.map((stop) => {
-      if (stop.address === campAddress || isCounselorPickupStop(stop)) return stop;
+      if (stop.address === campAddress || isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return stop;
       const riders = stopRiderNames(stop).filter((name) => !ptNames.has(normName(name)));
       const primaryLabel =
         riders[0] ?? (stop.address.split(",")[0]?.trim() || stop.name || stop.address);
@@ -187,9 +188,7 @@ export function applyParentTransportExclusionToRoutes<T extends RouteLike>(
         passengers: riders.length,
       };
     });
-    const campers = stops
-      .filter((s) => s.address !== campAddress)
-      .reduce((sum, s) => sum + (s.passengers || 0), 0);
+    const campers = countCamperPassengers(stops, campAddress);
     return { ...route, stops, campers };
   });
 }

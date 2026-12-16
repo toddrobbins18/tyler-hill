@@ -4,6 +4,7 @@ import {
   STAFF_PASSENGER_STOP_LABEL,
   isCounselorPickupStop,
   isStaffPassengerStop,
+  staffPassengerStopTitle,
 } from "@/lib/transportCounselorPickup";
 import { NORTH_SHORE_CAMP_LOCATION } from "@/lib/camps";
 
@@ -370,7 +371,7 @@ export function routeStopListLines(
   if (isStaffPassengerStop(stop)) {
     const street = shortStopStreet(stop.address);
     return {
-      title: stop.name?.trim() || "Staff passenger",
+      title: staffPassengerStopTitle(stop),
       subtitle: street ? `${street} · staff passenger` : "Staff passenger",
       isOpenStop: false,
       camperNames: [],

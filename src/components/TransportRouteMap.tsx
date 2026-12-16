@@ -17,6 +17,7 @@ import {
   STAFF_PASSENGER_STOP_LABEL,
   isCounselorPickupStop,
   isStaffPassengerStop,
+  staffPassengerStopTitle,
 } from "@/lib/transportCounselorPickup";
 import { campersInsideLasso } from "@/lib/transportMapLasso";
 
@@ -464,7 +465,7 @@ export function TransportRouteMap({
         const title = isCounselor
           ? (stop.name || "Bus counselor")
           : isStaff
-          ? (stop.name || "Staff passenger")
+          ? staffPassengerStopTitle(stop)
           : emptyStop
           ? (pendingAtStop.length > 0
             ? `Open stop · ${pendingAtStop.length} unassigned`
@@ -485,6 +486,7 @@ export function TransportRouteMap({
         const markerColor = isCounselor ? "#0f766e" : isStaff ? STAFF_PASSENGER_COLOR : route.color;
         const marker = L.marker([stop.lat, stop.lng], {
           icon: createStopIcon(markerColor, stopLabel, 1, emptyStop),
+          title: isStaff ? staffPassengerStopTitle(stop) : isCounselor ? (stop.name || "Bus counselor") : undefined,
         })
           .bindPopup(`
             <div style="min-width:240px;max-width:300px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#1f2937;line-height:1.45;">

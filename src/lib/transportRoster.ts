@@ -251,6 +251,7 @@ export function pruneEmptyPassengerStops(
   for (const [routeId, stops] of Object.entries(coreStops)) {
     out[Number(routeId)] = (stops ?? []).filter((stop) => {
       if (stop.address.trim().toLowerCase() === normCamp) return true;
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return true;
       return riderNamesFromStop(stop).length > 0;
     });
   }
@@ -265,6 +266,7 @@ export function pruneCoreStopsToSeasonRoster(
   const out: Record<number, TransportRouteStop[]> = {};
   for (const [routeId, stops] of Object.entries(coreStops)) {
     out[Number(routeId)] = (stops ?? []).map((stop) => {
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return stop;
       const riders = riderNamesFromStop(stop).filter((name) => enrolledNames.has(normName(name)));
       if (riders.length === 0) {
         return {
@@ -712,6 +714,9 @@ function fixRouteStopAddressesFromEnrollment(
   stop: TransportRouteStop,
   addressByName: Map<string, string>,
 ): { stops: TransportRouteStop[]; fixedStopCount: number; splitFromOne: boolean } {
+  if (isStaffPassengerStop(stop) || isCounselorPickupStop(stop)) {
+    return { stops: [stop], fixedStopCount: 0, splitFromOne: false };
+  }
   const names = riderNamesFromStop(stop);
   if (names.length === 0) {
     return { stops: [stop], fixedStopCount: 0, splitFromOne: false };
@@ -906,7 +911,7 @@ export function repinTransportBoardCoordinates(options: {
   const coreStops: Record<number, TransportRouteStop[]> = {};
   for (const [routeId, stops] of Object.entries(options.coreStops)) {
     coreStops[Number(routeId)] = (stops ?? []).map((stop) => {
-      if (!useBundledMappoint) return stop;
+      if (!useBundledMappoint || isStaffPassengerStop(stop) || isCounselorPickupStop(stop)) return stop;
       const snapped = snapToBundledGeocode(stop.address || "", stop.lat, stop.lng);
       if (snapped.lat === stop.lat && snapped.lng === stop.lng) return stop;
       movedCount += 1;

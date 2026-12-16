@@ -1,4 +1,5 @@
 import { normalizeTransportAddress } from "@/lib/transportAddressNormalize";
+import { isCounselorPickupStop, isStaffPassengerStop } from "@/lib/transportCounselorPickup";
 import { CAMP_LOCATION, haversineMiles, isValidRouteCoordinate } from "@/lib/transportStopTimes";
 import type { TransportRouteStop } from "@/lib/transportRoster";
 
@@ -104,6 +105,12 @@ function mergeStopsByExactAddress(stops: TransportRouteStop[]): TransportRouteSt
   const byKey = new Map<string, TransportRouteStop>();
 
   for (const stop of stops) {
+    if (isStaffPassengerStop(stop) || isCounselorPickupStop(stop)) {
+      const crewKey = `__crew:${order.length}:${stop.name}:${stop.address}`;
+      byKey.set(crewKey, stop);
+      order.push(crewKey);
+      continue;
+    }
     const key = normalizeTransportAddress(stop.address || "");
     if (!key) {
       order.push(`__raw:${order.length}:${stop.name}`);
@@ -171,6 +178,7 @@ export function removeRiderFromRouteStops(
 ): TransportRouteStop[] {
   const key = normRiderKey(camperName);
   return stops.map((stop) => {
+    if (isStaffPassengerStop(stop) || isCounselorPickupStop(stop)) return stop;
     const names = riderNamesFromStop(stop).filter((n) => normRiderKey(n) !== key);
     if (names.length === riderNamesFromStop(stop).length) return stop;
     return refreshStopRiders(stop, names);

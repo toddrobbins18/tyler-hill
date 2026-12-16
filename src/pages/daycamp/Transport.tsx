@@ -18,10 +18,12 @@ import { Bus, MapPin, Users, Plus, FileText, Map as MapIcon, Route as RouteIcon,
 import { pickFirst } from "@/lib/csv";
 import { isSpreadsheetFileName, loadSpreadsheetRowsFromFile } from "@/lib/spreadsheetImport";
 import {
+  lookupBundledMappointGeocode,
   pinAtBundledStreet,
   resolveBundledGeocodeResult,
   seedGeocodeCacheFromBundled,
   snapToBundledGeocode,
+  staffStopPinnedToCamperCache,
 } from "@/lib/mappointTransportImport";
 import {
   applyRouteOverrides,
@@ -1052,6 +1054,37 @@ export default function Transport() {
     }
   };
 
+  const repairStaffPassengerPins = useCallback(async (stopsByRoute: BoardPayload["coreStops"]) => {
+    let changed = false;
+    const next: BoardPayload["coreStops"] = {};
+    for (const [routeId, stops] of Object.entries(stopsByRoute)) {
+      const updated = [];
+      for (const stop of stops ?? []) {
+        if (!staffStopPinnedToCamperCache(stop)) {
+          updated.push(stop);
+          continue;
+        }
+        const query = sanitizeTransportGeocodeAddress(stop.address) || stop.address;
+        try {
+          const { data, error } = await supabase.functions.invoke("route-optimizer", {
+            body: { action: "geocode", address: query },
+          });
+          const geo = !error ? geocodePayloadToResult(data as Record<string, unknown>) : null;
+          if (isGeocodePoint(geo)) {
+            changed = true;
+            updated.push({ ...stop, lat: geo.lat, lng: geo.lng });
+            continue;
+          }
+        } catch {
+          /* keep the saved pin if live lookup fails */
+        }
+        updated.push(stop);
+      }
+      next[Number(routeId)] = updated;
+    }
+    return { coreStops: changed ? next : stopsByRoute, changed };
+  }, []);
+
   const finalizeBoardForSeason = useCallback(async (payload: BoardPayload, source?: "supabase" | "cache") => {
     if (!companyId || !currentSeason) return;
     const isRemoteLoad = source === "supabase" || source === "cache";
@@ -1061,15 +1094,19 @@ export default function Transport() {
     const enrolled = await loadEnrolledCampersForTransport(supabase, companyId, currentSeason);
     setSeasonEnrolledNameKeys(new Set(enrolled.map((c) => normCamperName(c.name))));
     const normalized = await normalizeTransportBoardForSeason(supabase, companyId, currentSeason, fullPayload);
+    const repairedPins = await repairStaffPassengerPins(normalized.coreStops);
+    const boardForSeason = repairedPins.changed
+      ? { ...normalized, coreStops: repairedPins.coreStops }
+      : normalized;
     const strippedLegacyRoutes =
       currentSeason !== "2026"
       && countBoardStops(fullPayload.coreStops) > 0
       && !fullPayload.routesConfigured;
-    const rosterSyncChanged = transportBoardSeasonSyncChanged(fullPayload, normalized);
-    applyBoardPayload(normalized, source);
+    const rosterSyncChanged = transportBoardSeasonSyncChanged(fullPayload, boardForSeason);
+    applyBoardPayload(boardForSeason, source);
     if (strippedLegacyRoutes || rosterSyncChanged) {
       await persistBoard({
-        ...normalized,
+        ...boardForSeason,
         ...(strippedLegacyRoutes
           ? {
               routesConfigured: false,
@@ -1079,7 +1116,7 @@ export default function Transport() {
           : {}),
       });
     }
-  }, [companyId, currentSeason, persistBoard, buildBoardPayload]);
+  }, [companyId, currentSeason, persistBoard, buildBoardPayload, repairStaffPassengerPins]);
 
   const restoreBoardFromCache = async () => {
     if (!companyId || !currentSeason) return false;
@@ -2207,22 +2244,26 @@ export default function Transport() {
       return;
     }
     setNonCamperStop((prev) => ({ ...prev, saving: true }));
-    const geo = await geocodeAddress(address);
-    if (!isGeocodePoint(geo)) {
-      toast({
-        title: "Could not map address",
-        description: geocodeFailureMessage(geo, address),
-        variant: "destructive",
+    const exact = lookupBundledMappointGeocode(address);
+    let lat = exact?.lat;
+    let lng = exact?.lng;
+    if (lat == null || lng == null) {
+      const query = sanitizeTransportGeocodeAddress(address) || address;
+      const { data, error } = await supabase.functions.invoke("route-optimizer", {
+        body: { action: "geocode", address: query },
       });
-      setNonCamperStop((prev) => ({ ...prev, saving: false }));
-      return;
-    }
-    let lat = geo.lat;
-    let lng = geo.lng;
-    if (useNsMappoint) {
-      const pin = snapToBundledGeocode(address, lat, lng);
-      lat = pin.lat;
-      lng = pin.lng;
+      const geo = !error ? geocodePayloadToResult(data as Record<string, unknown>) : null;
+      if (!isGeocodePoint(geo)) {
+        toast({
+          title: "Could not map address",
+          description: geocodeFailureMessage(geo, address),
+          variant: "destructive",
+        });
+        setNonCamperStop((prev) => ({ ...prev, saving: false }));
+        return;
+      }
+      lat = geo.lat;
+      lng = geo.lng;
     }
     const stop: RouteStop = {
       name,
@@ -2241,7 +2282,7 @@ export default function Transport() {
     markRoutesConfigured("manual");
     toast({ title: "Staff passenger added", description: `${name} is on this bus as a passenger, not a camper.` });
     setNonCamperStop({ open: false, routeId: null, name: "", address: "", saving: false });
-  }, [geocodeAddress, geocodeFailureMessage, markRoutesConfigured, nonCamperStop.address, nonCamperStop.name, nonCamperStop.routeId, toast, useNsMappoint]);
+  }, [geocodeFailureMessage, markRoutesConfigured, nonCamperStop.address, nonCamperStop.name, nonCamperStop.routeId, toast]);
 
   const focusMapPin = useCallback((lat: number, lng: number, key: string) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;

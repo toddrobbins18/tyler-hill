@@ -39,14 +39,32 @@ export function countCamperPassengers(
   }, 0);
 }
 
+/** Person name for a staff passenger, even if a camper cleanup rewrote the stop title to the street. */
+export function staffPassengerStopTitle(stop: {
+  name?: string | null;
+  address?: string | null;
+  camperNames?: string[] | null;
+}): string {
+  const street = (stop.address ?? "").split(",")[0]?.trim().toLowerCase() ?? "";
+  const candidates = [...(stop.camperNames ?? []), stop.name ?? ""]
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const person = candidates.find((name) => name.toLowerCase() !== street && !/^open stop/i.test(name));
+  return person || "Staff passenger";
+}
+
 export function routeSummaryStopFields(stop: {
   name: string;
+  address?: string | null;
   passengers?: number;
+  camperNames?: string[] | null;
   stopRole?: string | null;
 }): { stopName: string; passengers: number } {
   if (isStaffPassengerStop(stop)) {
-    const name = stop.name?.trim() || "Staff passenger";
-    return { stopName: `${name} (staff)`, passengers: Math.max(1, stop.passengers || 0) };
+    return {
+      stopName: `${staffPassengerStopTitle(stop)} (staff)`,
+      passengers: Math.max(1, stop.passengers || 0),
+    };
   }
   return { stopName: stop.name, passengers: stop.passengers ?? 0 };
 }
