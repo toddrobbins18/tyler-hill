@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
-import { Bus, CheckCircle2, Clock, HeartPulse, Plus, Waves } from "lucide-react";
+import { Bus, CheckCircle2, Clock, HeartPulse, Plus, Waves, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useCompany } from "@/contexts/CompanyContext";
 import { useSeasonContext } from "@/contexts/SeasonContext";
@@ -13,6 +13,10 @@ import {
   approveDismissalNurse,
   approveDismissalPickup,
   approveDismissalSwim,
+  rejectDismissalAbsence,
+  rejectDismissalNurse,
+  rejectDismissalPickup,
+  rejectDismissalSwim,
   DISMISSAL_REALTIME_TABLES,
   fetchDismissalDashboard,
   PICKUP_CHANGE_LABELS,
@@ -204,6 +208,52 @@ export default function TransportAdminPortal() {
     }
   };
 
+  const rejectPickup = async (id: string) => {
+    const { error } = await rejectDismissalPickup(supabase, id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success("Pickup change rejected");
+      void load();
+    }
+  };
+
+  const rejectAbsence = async (id: string) => {
+    const { error } = await rejectDismissalAbsence(supabase, id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success("Absence rejected");
+      void load();
+    }
+  };
+
+  const rejectNurse = async (id: string) => {
+    const { error } = await rejectDismissalNurse(supabase, id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success("Sent-home request rejected");
+      void load();
+    }
+  };
+
+  const rejectSwim = async (id: string) => {
+    const { error } = await rejectDismissalSwim(supabase, id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success("Swim lesson rejected for transport");
+      void load();
+    }
+  };
+
+  const rejectOffice = async (id: string | undefined, name: string) => {
+    if (!id) return;
+    const { error } = await supabase.from("office_transport_changes").delete().eq("id", id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success(`${name} rejected`);
+      void load();
+    }
+  };
+
   return (
     <div className="space-y-6 p-4 md:p-6 max-w-6xl">
       <FrontOfficeBackLink />
@@ -288,6 +338,7 @@ export default function TransportAdminPortal() {
                 subtitle={`Pickup · ${PICKUP_CHANGE_LABELS[p.change_type] ?? p.change_type}`}
                 detail={[p.familyName, formatTime12Hour(p.pickup_time), p.notes].filter(Boolean).join(" · ")}
                 onApprove={() => void approvePickup(p.id)}
+                onReject={() => void rejectPickup(p.id)}
               />
             ))}
             {dashboard?.pendingAbsences.map((a) => (
@@ -297,6 +348,7 @@ export default function TransportAdminPortal() {
                 subtitle={`Absence · ${ABSENCE_TYPE_LABELS[a.absence_type] ?? a.absence_type}`}
                 detail={[a.familyName, formatTime12Hour(a.arrival_time), a.reason].filter(Boolean).join(" · ")}
                 onApprove={() => void approveAbsence(a.id)}
+                onReject={() => void rejectAbsence(a.id)}
               />
             ))}
             {dashboard?.pendingNurse.map((n) => (
@@ -306,6 +358,7 @@ export default function TransportAdminPortal() {
                 subtitle="Nurse · Sent home"
                 detail={n.reason ?? undefined}
                 onApprove={() => void approveNurse(n.id)}
+                onReject={() => void rejectNurse(n.id)}
               />
             ))}
             {dashboard?.pendingSwim.map((s) => (
@@ -315,6 +368,7 @@ export default function TransportAdminPortal() {
                 subtitle="Swim lesson · Parent confirmed"
                 detail={s.instructor ?? undefined}
                 onApprove={() => void approveSwim(s.id)}
+                onReject={() => void rejectSwim(s.id)}
               />
             ))}
             {officePending.map((o) => (
@@ -324,6 +378,7 @@ export default function TransportAdminPortal() {
                 subtitle="Office phone change"
                 detail={o.detail}
                 onApprove={() => void approveOffice(o.recordId, o.camperName)}
+                onReject={() => void rejectOffice(o.recordId, o.camperName)}
               />
             ))}
           </TabsContent>
@@ -444,11 +499,13 @@ function PendingCard({
   subtitle,
   detail,
   onApprove,
+  onReject,
 }: {
   title: string;
   subtitle: string;
   detail?: string;
   onApprove: () => void;
+  onReject: () => void;
 }) {
   return (
     <Card className="border-amber-200 bg-amber-50/40">
@@ -458,10 +515,16 @@ function PendingCard({
           <p className="text-xs text-amber-800">{subtitle}</p>
           {detail ? <p className="text-sm text-muted-foreground mt-1">{detail}</p> : null}
         </div>
-        <Button size="sm" onClick={onApprove}>
-          <CheckCircle2 className="mr-1 h-4 w-4" />
-          Approve
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={onReject}>
+            <XCircle className="mr-1 h-4 w-4" />
+            Reject
+          </Button>
+          <Button size="sm" onClick={onApprove}>
+            <CheckCircle2 className="mr-1 h-4 w-4" />
+            Approve
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
@@ -514,6 +577,7 @@ function StaffPickupForm({
           ? `Pickup logged for ${targets.length} campers — approve in Pending tab`
           : "Pickup logged — approve in Pending tab to update routes",
       );
+      setCamperId("");
       setNotes("");
       onSaved();
     } catch (err: unknown) {
@@ -614,6 +678,7 @@ function StaffAbsenceForm({
           ? `Absence logged for ${targets.length} campers — approve to update routes`
           : "Absence logged — approve to update routes",
       );
+      setCamperId("");
       setReason("");
       onSaved();
     } catch (err: unknown) {
@@ -713,6 +778,8 @@ function StaffSwimForm({
           ? `Swim lesson logged${countNote} — approve to remove from PM bus`
           : `Swim lesson scheduled${countNote} — parent must confirm, then staff approves`,
       );
+      setCamperId("");
+      setInstructor("");
       onSaved();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Save failed");
@@ -798,6 +865,7 @@ function StaffNurseForm({
           ? `Sent home logged for ${targets.length} campers — approve to remove from PM bus`
           : "Sent home logged — approve to remove camper from PM bus",
       );
+      setCamperId("");
       setReason("");
       onSaved();
     } catch (err: unknown) {

@@ -4332,6 +4332,32 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      link_family_children_by_guardian_email: {
+        Args: { _family_id: string }
+        Returns: number
+      }
+      register_parent_account: {
+        Args: {
+          _company_id: string
+          _family_name: string
+          _primary_contact_name?: string | null
+          _phone?: string | null
+        }
+        Returns: string
+      }
+      lookup_parent_camp_by_email: {
+        Args: { _email: string }
+        Returns: {
+          company_id: string
+          slug: string
+          name: string
+          theme_color: string | null
+        }[]
+      }
+      parent_camp_for_my_email: {
+        Args: Record<PropertyKey, never>
+        Returns: { company_id: string; slug: string }[]
+      }
       can_access_child: { Args: { _child_id: string }; Returns: boolean }
       can_access_page: {
         Args: { _page_name: string; _user_id: string }

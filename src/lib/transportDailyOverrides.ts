@@ -435,6 +435,7 @@ export async function fetchTransportExceptionsForReport(
     const name = (row as { camper_name?: string }).camper_name?.trim();
     if (!name) continue;
     const transportStatus = String((row as { transport_status?: string | null }).transport_status ?? "submitted");
+    if (transportStatus === "rejected") continue;
     const acknowledged = transportStatus === "acknowledged";
     add({
       source: "nurse_sent_home",
@@ -460,6 +461,7 @@ export async function fetchTransportExceptionsForReport(
 
     const parentConfirmed = (row as { parent_confirmed?: boolean }).parent_confirmed === true;
     const transportStatus = String((row as { transport_status?: string | null }).transport_status ?? "submitted");
+    if (transportStatus === "rejected") continue;
     const staffApproved = transportStatus === "acknowledged";
     const location = (row as { location?: string | null }).location;
     const instructor = (row as { instructor?: string | null }).instructor;

@@ -266,6 +266,22 @@ export async function approveDismissalSwim(supabase: SupabaseClient, id: string)
   return supabase.from("swim_lessons").update({ transport_status: "acknowledged" }).eq("id", id);
 }
 
+export async function rejectDismissalPickup(supabase: SupabaseClient, id: string) {
+  return supabase.from("pickup_changes").update({ status: "cancelled" }).eq("id", id);
+}
+
+export async function rejectDismissalAbsence(supabase: SupabaseClient, id: string) {
+  return supabase.from("absences").update({ status: "cancelled" }).eq("id", id);
+}
+
+export async function rejectDismissalNurse(supabase: SupabaseClient, id: string) {
+  return supabase.from("nurse_records").update({ transport_status: "rejected" }).eq("id", id);
+}
+
+export async function rejectDismissalSwim(supabase: SupabaseClient, id: string) {
+  return supabase.from("swim_lessons").update({ transport_status: "rejected" }).eq("id", id);
+}
+
 /** Family linked to a camper (required for staff-entered pickup/absence). */
 export async function lookupFamilyIdForCamper(
   supabase: SupabaseClient,

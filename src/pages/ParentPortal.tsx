@@ -20,6 +20,8 @@ import { useParentPortalTheme } from "@/components/parentPortal/useParentPortalT
 import {
   type Absence,
   type AuthorizedPickup,
+  campersForCurrentSeason,
+  camperFromPortalChild,
   type Camper,
   type ParentPortalView,
   type PickupChange,
@@ -113,29 +115,31 @@ export default function ParentPortal() {
     const { data: fc } = await supabase
       .from("family_children")
       .select(
-        "child_id, children:child_id(id, name, grade, group_name, photo_url, status)",
+        "child_id, children:child_id(id, name, grade, photo_url, status, season, person_id, divisions(name))",
       )
       .eq("family_id", fam.id);
 
     const linkedCampers: Camper[] = (fc ?? [])
-      .map(
-        (row: {
-          child_id: string;
-          children: Camper | null;
-        }) => row.children,
+      .map((row: { children: Parameters<typeof camperFromPortalChild>[0] }) =>
+        camperFromPortalChild(row.children),
       )
       .filter((c): c is Camper => !!c)
       .sort((a, b) => a.name.localeCompare(b.name));
+    const visibleCampers = campersForCurrentSeason(linkedCampers);
+    const visibleIdByPerson = new Map(
+      visibleCampers.map((camper) => [camper.person_id?.trim() || camper.name.trim().toLowerCase(), camper.id]),
+    );
+    const lessonCamperId = (id: string) => {
+      const source = linkedCampers.find((camper) => camper.id === id);
+      if (!source) return id;
+      const key = source.person_id?.trim() || source.name.trim().toLowerCase();
+      return visibleIdByPerson.get(key) ?? id;
+    };
 
-    const camperIds = linkedCampers.map((c) => c.id);
-    const swimQuery =
-      camperIds.length > 0
-        ? supabase
-            .from("swim_lessons")
-            .select("*")
-            .in("camper_id", camperIds)
-            .order("scheduled_at", { ascending: true })
-        : Promise.resolve({ data: [] as SwimLesson[] });
+    const swimQuery = supabase
+      .from("swim_lessons")
+      .select("*")
+      .order("scheduled_at", { ascending: true });
 
     const [{ data: p }, { data: a }, { data: ap }, { data: sl }, publishedUpdate] = await Promise.all([
       supabase
@@ -153,11 +157,18 @@ export default function ParentPortal() {
       fetchLatestParentPortalHomeBulletin(supabase, companyId).catch(() => null),
     ]);
 
-    setCampers(linkedCampers);
+    setCampers(visibleCampers);
     setPickups(p ?? []);
     setAbsences(a ?? []);
     setAuthPickups(ap ?? []);
-    setSwimLessons((sl ?? []) as SwimLesson[]);
+    setSwimLessons(
+      ((sl ?? []) as SwimLesson[])
+        .map((lesson) => ({
+          ...lesson,
+          camper_id: lessonCamperId(lesson.camper_id),
+        }))
+        .filter((lesson) => visibleCampers.some((camper) => camper.id === lesson.camper_id)),
+    );
     setCampUpdate(
       publishedUpdate?.body?.trim()
         ? {

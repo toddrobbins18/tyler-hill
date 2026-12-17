@@ -5,13 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Shield, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,7 +21,12 @@ import { NestAppDownloadBadges } from "@/components/parentPortal/AppStoreDownloa
 import { LoginAudienceToggle } from "@/components/parentPortal/LoginAudienceToggle";
 import { NestSandboxParentFlowGuide } from "@/components/parentPortal/NestSandboxParentFlowGuide";
 import { isNestSandboxParentTraining } from "@/lib/nestSandboxParentDemo";
-import { CAMP_SLUG, PARENT_PORTAL_LOGIN_CAMPS } from "@/lib/camps";
+import {
+  ensureParentAccount,
+  lookupParentCampByEmail,
+  PARENT_EMAIL_CONFIRM_URL,
+  parentEmailIsConfirmed,
+} from "@/lib/parentFamilyLink";
 
 export default function ParentAuth() {
   const navigate = useNavigate();
@@ -47,14 +45,13 @@ export default function ParentAuth() {
     setSearchParams(next, { replace: true });
   };
 
-  const campOptions =
-    companySlug === CAMP_SLUG.NEST_SANDBOX_DAY_CAMP
-      ? [
-          ...PARENT_PORTAL_LOGIN_CAMPS,
-          { slug: CAMP_SLUG.NEST_SANDBOX_DAY_CAMP, name: "Training sandbox" },
-        ]
-      : PARENT_PORTAL_LOGIN_CAMPS;
   const [loading, setLoading] = useState(false);
+
+  const resolveCamp = async (raw: string) => {
+    const match = await lookupParentCampByEmail(supabase, raw);
+    if (match?.slug) setCampSlug(match.slug);
+    return match;
+  };
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,11 +65,30 @@ export default function ParentAuth() {
   useEffect(() => {
     if (authLoading) return;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (session && !parentEmailIsConfirmed(session.user)) {
+        await supabase.auth.signOut();
+        return;
+      }
       if (!session) return;
       // Staff already signed into The Nest should preview login/signup, not skip to portal.
       if (userIsCampStaff(userRoles)) return;
-      const q = companySlug ? `?company=${encodeURIComponent(companySlug)}` : "";
+      let slug = companySlug;
+      let campId = companyId;
+      if (!slug || !campId) {
+        const { data } = await supabase.rpc("parent_camp_for_my_email");
+        const row = (Array.isArray(data) ? data[0] : null) as { slug?: string; company_id?: string } | null;
+        slug = row?.slug ?? slug;
+        campId = row?.company_id ?? campId;
+      }
+      if (campId) {
+        try {
+          await ensureParentAccount(supabase, campId);
+        } catch (err) {
+          console.warn("[ParentAuth] family setup failed:", err);
+        }
+      }
+      const q = slug ? `?company=${encodeURIComponent(slug)}` : "";
       navigate(`/parents/portal${q}`, { replace: true });
     });
   }, [navigate, companySlug, userRoles, authLoading]);
@@ -83,30 +99,59 @@ export default function ParentAuth() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!companyId) {
-      toast.error("Pick your camp first.");
+    setLoading(true);
+    const match = await resolveCamp(email);
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      const needsConfirm = /confirm/i.test(error.message);
+      toast.error(
+        needsConfirm
+          ? "Confirm your email first. Open the verification link, then sign in."
+          : error.message,
+      );
+      setLoading(false);
       return;
     }
-    setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) toast.error(error.message);
-    else navigate(portalPath);
+    if (!parentEmailIsConfirmed(data.user)) {
+      await supabase.auth.signOut();
+      toast.error("Confirm your email first. Open the verification link, then sign in.");
+      setLoading(false);
+      return;
+    }
+    const campId = match?.company_id ?? companyId;
+    if (!campId) {
+      await supabase.auth.signOut();
+      toast.error("This email isn't on a camper yet.");
+      setLoading(false);
+      return;
+    }
+    try {
+      await ensureParentAccount(supabase, campId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not open the family portal.");
+      setLoading(false);
+      return;
+    }
+    const slug = match?.slug ?? companySlug;
+    navigate(slug ? `/parents/portal?company=${encodeURIComponent(slug)}` : "/parents/portal");
     setLoading(false);
   };
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!companyId) {
-      toast.error("Pick your camp first.");
+    setLoading(true);
+    const match = await resolveCamp(suEmail);
+    if (!match) {
+      toast.error("Use the email already on your camper. That email chooses the camp.");
+      setLoading(false);
       return;
     }
-    setLoading(true);
     const { data, error } = await supabase.auth.signUp({
-      email: suEmail,
+      email: suEmail.trim(),
       password: suPassword,
       options: {
-        data: { full_name: contactName },
-        emailRedirectTo: `${window.location.origin}${portalPath}`,
+        data: { full_name: contactName, family_name: familyName, phone },
+        emailRedirectTo: PARENT_EMAIL_CONFIRM_URL,
       },
     });
     if (error) {
@@ -114,23 +159,25 @@ export default function ParentAuth() {
       setLoading(false);
       return;
     }
-    if (data.session) {
-      const { error: rpcErr } = await supabase.rpc("register_parent_account", {
-        _company_id: companyId,
-        _family_name: familyName,
-        _primary_contact_name: contactName,
-        _phone: phone,
-      });
-      if (rpcErr) {
-        toast.error(rpcErr.message);
-        setLoading(false);
-        return;
-      }
-      toast.success("Welcome! Your parent account is ready.");
-      navigate(portalPath);
-    } else {
-      toast.success("Check your email to confirm your account.");
+    if (!data.session || !parentEmailIsConfirmed(data.user)) {
+      if (data.session) await supabase.auth.signOut();
+      toast.success("Check your email and open the verification link, then sign in.");
+      setLoading(false);
+      return;
     }
+    const { error: rpcErr } = await supabase.rpc("register_parent_account", {
+      _company_id: match.company_id,
+      _family_name: familyName,
+      _primary_contact_name: contactName,
+      _phone: phone,
+    });
+    if (rpcErr) {
+      toast.error(rpcErr.message);
+      setLoading(false);
+      return;
+    }
+    toast.success("Welcome! Your parent account is ready.");
+    navigate(`/parents/portal?company=${encodeURIComponent(match.slug)}`);
     setLoading(false);
   };
 
@@ -147,46 +194,6 @@ export default function ParentAuth() {
     return (
       <div className="parent-portal flex min-h-screen items-center justify-center pp-page-bg pp-text-muted">
         Loading…
-      </div>
-    );
-  }
-
-  if (!companyId) {
-    return (
-      <div className="parent-portal flex min-h-screen flex-col items-center justify-center pp-page-bg p-4">
-        <LoginAudienceToggle
-          audience="parent"
-          onAudienceChange={(next) => {
-            if (next === "staff") navigate("/auth");
-          }}
-          className="mb-6"
-        />
-        <div className="pp-card w-full max-w-md rounded-3xl p-8 shadow-lg">
-          <h1 className="text-xl font-semibold">Choose your camp</h1>
-          <p className="pp-text-muted mt-2 text-sm">
-            Pick the camp your child attends to sign in to the parent portal.
-          </p>
-          <div className="mt-5 space-y-2">
-            <Label>Camp</Label>
-            <Select value={companySlug ?? ""} onValueChange={setCampSlug}>
-              <SelectTrigger className="rounded-xl">
-                <SelectValue placeholder="Select a camp" />
-              </SelectTrigger>
-              <SelectContent>
-                {campOptions.map((camp) => (
-                  <SelectItem key={camp.slug} value={camp.slug}>
-                    {camp.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="mt-8 border-t border-[hsl(var(--pp-border))] pt-6">
-            <p className="text-sm font-medium text-slate-700">Get The Nest on your phone</p>
-            <p className="mt-1 text-xs pp-text-muted">iPhone and Android</p>
-            <NestAppDownloadBadges className="mt-3" />
-          </div>
-        </div>
       </div>
     );
   }
@@ -281,7 +288,7 @@ export default function ParentAuth() {
               hasPhotoBg && "drop-shadow-lg",
             )}
           >
-            Your family&apos;s home at {companyName}
+            {companyId ? `Your family's home at ${companyName}` : "Family portal"}
           </h1>
           <p
             className={cn(
@@ -357,7 +364,7 @@ export default function ParentAuth() {
                 Family portal
               </div>
               <h1 className="mt-4 text-2xl font-bold leading-tight tracking-tight drop-shadow-lg">
-                Your family&apos;s home at {companyName}
+                {companyId ? `Your family's home at ${companyName}` : "Family portal"}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-white/90">
                 Pickups, absences, authorized adults, and swim lessons — all in one place.
@@ -370,7 +377,7 @@ export default function ParentAuth() {
                 Family portal
               </div>
               <h1 className="mt-4 text-2xl font-bold leading-tight tracking-tight">
-                Your family&apos;s home at {companyName}
+                {companyId ? `Your family's home at ${companyName}` : "Family portal"}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-white/85">
                 Pickups, absences, authorized adults, and swim lessons — all in one place.
@@ -390,25 +397,13 @@ export default function ParentAuth() {
               <Shield className="h-6 w-6" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{companyName}</p>
-              <p className="pp-text-muted text-xs">Parent sign in</p>
+              <p className="text-sm font-semibold">{companyId ? companyName : "Family portal"}</p>
+              <p className="pp-text-muted text-xs">
+                {companyId
+                  ? "Parent sign in"
+                  : "Use the email on your camper. That email opens the right camp."}
+              </p>
             </div>
-          </div>
-
-          <div className="mb-5 space-y-2">
-            <Label htmlFor="parent-camp">Camp</Label>
-            <Select value={companySlug ?? ""} onValueChange={setCampSlug}>
-              <SelectTrigger id="parent-camp" className="rounded-xl">
-                <SelectValue placeholder="Select a camp" />
-              </SelectTrigger>
-              <SelectContent>
-                {campOptions.map((camp) => (
-                  <SelectItem key={camp.slug} value={camp.slug}>
-                    {camp.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           <Tabs defaultValue="login">
@@ -430,6 +425,9 @@ export default function ParentAuth() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={() => {
+                      void resolveCamp(email);
+                    }}
                     required
                     className="rounded-xl"
                   />
@@ -501,6 +499,9 @@ export default function ParentAuth() {
                     type="email"
                     value={suEmail}
                     onChange={(e) => setSuEmail(e.target.value)}
+                    onBlur={() => {
+                      void resolveCamp(suEmail);
+                    }}
                     required
                     className="rounded-xl"
                   />

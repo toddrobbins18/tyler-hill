@@ -56,7 +56,21 @@ export type Camper = {
   group_name?: string | null;
   photo_url?: string | null;
   status?: string | null;
+  season?: string | null;
+  person_id?: string | null;
+  division_name?: string | null;
 };
+
+/** One card per camper: the latest season, so last year's group is not what parents see. */
+export function campersForCurrentSeason<T extends Camper>(campers: T[]): T[] {
+  const best = new Map<string, T>();
+  for (const camper of campers) {
+    const key = camper.person_id?.trim() || camper.name.trim().toLowerCase();
+    const prev = best.get(key);
+    if (!prev || (camper.season ?? "") > (prev.season ?? "")) best.set(key, camper);
+  }
+  return [...best.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export type PickupChange = {
   id: string;
@@ -108,11 +122,38 @@ export type SwimLesson = {
 };
 
 export function camperDisplayGroup(camper: Camper): string | null {
-  const group = camper.group_name?.trim();
-  if (group) return group;
   const grade = camper.grade?.trim();
   if (grade) return grade;
+  const division = camper.division_name?.trim();
+  if (division) return division;
   return null;
+}
+
+type PortalChildRow = {
+  id?: string;
+  name?: string;
+  grade?: string | null;
+  photo_url?: string | null;
+  status?: string | null;
+  season?: string | null;
+  person_id?: string | null;
+  divisions?: { name?: string | null } | { name?: string | null }[] | null;
+};
+
+/** Parent cards show grade, then division. Bunk groups such as Ducklings stay off the card. */
+export function camperFromPortalChild(child: PortalChildRow | null | undefined): Camper | null {
+  if (!child?.id || !child.name) return null;
+  const division = Array.isArray(child.divisions) ? child.divisions[0] : child.divisions;
+  return {
+    id: child.id,
+    name: child.name,
+    grade: child.grade ?? null,
+    photo_url: child.photo_url ?? null,
+    status: child.status ?? null,
+    season: child.season ?? null,
+    person_id: child.person_id ?? null,
+    division_name: division?.name?.trim() || null,
+  };
 }
 
 export function camperInitials(name: string): string {

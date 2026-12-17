@@ -47,10 +47,13 @@ export default function SearchableChildSelect({
   const selectedChild = children.find((c) => c.id === value);
 
   useEffect(() => {
-    if (selectedChild && !isOpen) {
+    if (isOpen) return;
+    if (selectedChild) {
       setSearch(selectedChild.name);
+      return;
     }
-  }, [selectedChild, isOpen]);
+    if (!value) setSearch("");
+  }, [selectedChild, isOpen, value]);
 
   const filteredChildren = useMemo(() => {
     if (!search.trim()) return children.slice(0, 50); // Show first 50 when no search
