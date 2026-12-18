@@ -27,31 +27,6 @@ function buildAnnouncementMediaPath(companyId: string, announcementId: string, f
   return `${companyId}/announcements/${announcementId}/${safeName}`;
 }
 
-export async function notifyCompanyExpoPush(
-  supabase: SupabaseClient,
-  options: {
-    companyId: string;
-    audience: "parents" | "staff" | "both";
-    title: string;
-    body: string;
-    data?: Record<string, unknown>;
-  },
-): Promise<void> {
-  try {
-    await supabase.functions.invoke("notify-company-expo-push", {
-      body: {
-        company_id: options.companyId,
-        audience: options.audience,
-        title: options.title,
-        body: options.body,
-        data: options.data ?? {},
-      },
-    });
-  } catch (e) {
-    console.warn("[expo-push] invoke failed:", e);
-  }
-}
-
 export async function listStaffParentPortalAnnouncements(
   supabase: SupabaseClient,
   companyId: string,
@@ -107,15 +82,6 @@ export async function publishParentPortalAnnouncement(
     }
     return { id: null, error: error.message };
   }
-
-  const preview = body.trim() || (mediaPath ? "New camp photo" : "Camp announcement");
-  void notifyCompanyExpoPush(supabase, {
-    companyId,
-    audience: "parents",
-    title: title.trim() || "Camp announcement",
-    body: preview,
-    data: { kind: "announcement", announcementId },
-  });
 
   return { id: data as string, error: null };
 }
